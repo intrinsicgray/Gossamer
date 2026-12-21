@@ -11,7 +11,6 @@ import (
 const FileName = "config.json"
 const DefaultWidth, DefaultHeight = 1280, 720
 
-
 type Resolution struct {
 	Width  int `json:"width"`
 	Height int `json:"height"`
@@ -26,9 +25,8 @@ type Config struct {
 	Fullscreen bool            `json:"fullscreen,omitempty"`
 	Data       json.RawMessage `json:"data"`
 
-	raw json.RawMessage			//Original bytes
+	raw json.RawMessage //Original bytes
 }
-
 
 // Parse parses and validates config.json content. Missing resolution dimensions default to 1280x720 and a missing or null "data" defaults to {}.
 func Parse(data []byte) (*Config, error) {
@@ -90,7 +88,7 @@ func (c Config) MarshalJSON() ([]byte, error) {
 	if len(c.raw) > 0 {
 		return append([]byte(nil), c.raw...), nil
 	}
-	
+
 	type plain Config
 	return json.Marshal(plain(c))
 }
