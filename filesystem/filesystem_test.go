@@ -99,7 +99,7 @@ func TestKeyFilename(t *testing.T) {
 	}
 }
 
-func TestSanitizeName(t *testing.T) {
+func TestSafeNameSanitization(t *testing.T) {
 	tests := []struct {
 		in, want string
 	}{
@@ -111,8 +111,17 @@ func TestSanitizeName(t *testing.T) {
 		{"   ", "_"},
 	}
 	for _, tc := range tests {
-		if got := sanitizeName(tc.in); got != tc.want {
-			t.Errorf("sanitizeName(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := SafeName(tc.in); got != tc.want {
+			t.Errorf("SafeName(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestSafeName(t *testing.T) {
+	if got, want := SafeName(`A/B:C`), "A_B_C"; got != want {
+		t.Errorf("SafeName = %q, want %q", got, want)
+	}
+	if got, want := SafeName(""), "_"; got != want {
+		t.Errorf("SafeName(\"\") = %q, want %q", got, want)
 	}
 }

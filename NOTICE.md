@@ -8,6 +8,39 @@ This software includes third-party components. License details are provided belo
 
 ## Third-party components
 
+### MIT License
+
+The following libraries are distributed under the MIT License:
+
+* **webview_go**
+  webview_go provides Go bindings for the webview library, enabling cross-platform native windows with embedded web content.
+  https://github.com/webview/webview_go
+  Copyright (c) 2017-present webview contributors
+
+  *(Gossamer uses an Intrinsicgray fork: github.com/intrinsicgray/webview_go)*
+
+#### MIT License text
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+**THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND**, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+---
+
 ### BSD License (3-Clause)
 
 The following libraries are distributed under the BSD 3-Clause License:
@@ -23,6 +56,8 @@ The following libraries are distributed under the BSD 3-Clause License:
   Copyright (c) 2009-present The Go Authors
 
 #### BSD License text
+
+Below is the text of the BSD 3-Clause License applicable to the BSD libraries listed above.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -48,3 +83,37 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.**
+---
+
+### Apache License 2.0
+
+The following libraries are distributed under the Apache License, Version 2.0:
+
+* **github.com/spf13/cobra**
+  A library for creating powerful modern CLI applications.
+  https://github.com/spf13/cobra
+  Copyright 2013-2023 The Cobra Authors
+
+* **github.com/spf13/pflag** (dependency of cobra)
+  A drop-in replacement for Go's flag package, implementing POSIX/GNU-style flags.
+  https://github.com/spf13/pflag
+  Copyright 2012 The Go Authors
+
+* **github.com/inconshreveable/mousetrap** (indirect dependency of cobra)
+  Detects when a Windows program is started by double-clicking its icon.
+  https://github.com/inconshreveable/mousetrap
+  Copyright 2014 Alan Shreve
+
+#### Apache License text
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use these files except in compliance with the License. You may obtain a copy
+of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations under
+the License.

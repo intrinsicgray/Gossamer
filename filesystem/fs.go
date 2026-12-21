@@ -19,7 +19,7 @@ func UserDataDir(author, title string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, sanitizeName(author), sanitizeName(title)), nil
+	return filepath.Join(base, SafeName(author), SafeName(title)), nil
 }
 
 // SafePath joins base and rel, then verifies the result is still inside base.
@@ -38,10 +38,12 @@ func SafePath(base, rel string) (string, error) {
 // KeyFilename returns a stable, filesystem-safe filename for a (title, key) pair, used to persist individual values on disk.
 // Format: <sanitized-title>.<sanitized-key>.dat
 func KeyFilename(title, key string) string {
-	return sanitizeName(title) + "." + sanitizeName(key) + ".dat"
+	return SafeName(title) + "." + SafeName(key) + ".dat"
 }
 
-func sanitizeName(s string) string {
+// SafeName returns s with characters that are invalid or awkward in filenames
+// on any supported OS replaced by underscores; an empty result becomes "_".
+func SafeName(s string) string {
 	s = unsafeChars.ReplaceAllString(s, "_")
 	s = strings.TrimSpace(s)
 	if s == "" {
