@@ -1,0 +1,21 @@
+# Build output
+/dist/
+/tmp/
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.*
+
+# Local Go workspace files (kept outside the repository)
+/go.work
+/go.work.sum
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs
+*.log
