@@ -1,0 +1,301 @@
+package pack
+
+import (
+	"bytes"
+	"crypto/sha1"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func writeTestPack(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	dir := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir for %q: %v", name, err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %q: %v", name, err)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := Write(dir, &buf); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	return append([]byte(nil), buf.Bytes()...)
+}
+
+func TestWriteOpenAndGetAsset(t *testing.T) {
+	files := map[string]string{
+		"index.html":    "<html><body>hello</body></html>",
+		"assets/app.js": "console.log('ok');",
+		"css/style.css": "body { margin: 0; }",
+	}
+	raw := writeTestPack(t, files)
+
+	p, err := OpenPack(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+
+	if p.Header.Magic != [4]byte{'R', 'E', 'S', 'H'} {
+		t.Fatalf("unexpected header magic %q", p.Header.Magic)
+	}
+	if p.Footer.Magic != [4]byte{'R', 'E', 'S', 'F'} {
+		t.Fatalf("unexpected footer magic %q", p.Footer.Magic)
+	}
+	if p.Header.Version != Version {
+		t.Fatalf("version = %d, want %d", p.Header.Version, Version)
+	}
+	if p.Header.NumEntries != uint16(len(files)) || len(p.Entries) != len(files) {
+		t.Fatalf("entries: header=%d toc=%d want=%d", p.Header.NumEntries, len(p.Entries), len(files))
+	}
+
+	for name, want := range files {
+		got, err := p.GetAsset(name)
+		if err != nil {
+			t.Errorf("GetAsset(%q): %v", name, err)
+			continue
+		}
+		if string(got) != want {
+			t.Errorf("GetAsset(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	if _, err := p.GetAsset("missing.txt"); err == nil {
+		t.Error("GetAsset(missing.txt) succeeded, want error")
+	}
+	if err := p.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestPackIsPositionIndependent(t *testing.T) {
+	files := map[string]string{
+		"index.html":   "hello",
+		"nested/a.txt": "nested",
+	}
+	raw := writeTestPack(t, files)
+
+	prefixed := append([]byte("MZ-prefix-bytes-before-the-pack"), raw...)
+	p, err := OpenPack(bytes.NewReader(prefixed))
+	if err != nil {
+		t.Fatalf("OpenPack with prefix: %v", err)
+	}
+
+	for name, want := range files {
+		got, err := p.GetAsset(name)
+		if err != nil {
+			t.Fatalf("GetAsset(%q): %v", name, err)
+		}
+		if string(got) != want {
+			t.Errorf("GetAsset(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestOpenPackRejectsCorruptedPacks(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "hello"})
+	footerStart := len(raw) - int(FooterSize)
+
+	tests := []struct {
+		name   string
+		mutate func([]byte)
+	}{
+		{
+			name: "footer magic",
+			mutate: func(b []byte) {
+				copy(b[footerStart:footerStart+4], "XXXX")
+			},
+		},
+		{
+			name: "header magic",
+			mutate: func(b []byte) {
+				copy(b[0:4], "XXXX")
+			},
+		},
+		{
+			name: "unsupported version",
+			mutate: func(b []byte) {
+				b[4] = Version + 1
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			corrupt := append([]byte(nil), raw...)
+			tc.mutate(corrupt)
+			if _, err := OpenPack(bytes.NewReader(corrupt)); err == nil {
+				t.Fatal("OpenPack succeeded, want error")
+			}
+		})
+	}
+}
+
+func TestWriteEmptyDirectory(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Write(t.TempDir(), &buf); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	p, err := OpenPack(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+	if p.Header.NumEntries != 0 || len(p.Entries) != 0 {
+		t.Fatalf("entries = %d/%d, want 0", p.Header.NumEntries, len(p.Entries))
+	}
+	if _, err := p.GetAsset("anything"); err == nil {
+		t.Fatal("GetAsset on empty pack succeeded, want error")
+	}
+}
+
+func TestGetAssetConcurrent(t *testing.T) {
+	const (
+		assetName = "assets/app.js"
+		assetBody = "console.log('shared');"
+		workers   = 16
+		loops     = 25
+	)
+	raw := writeTestPack(t, map[string]string{
+		"index.html": assetName,
+		assetName:    assetBody,
+	})
+
+	p, err := OpenPack(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < loops; j++ {
+				got, err := p.GetAsset(assetName)
+				if err != nil {
+					errCh <- err
+					return
+				}
+				if string(got) != assetBody {
+					errCh <- errors.New("unexpected asset content")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Error(err)
+	}
+}
+
+func TestBuildLayoutOrdering(t *testing.T) {
+	entries := []fileEntry{
+		{name: "a.txt", size: 3},
+		{name: "b.txt", size: 5},
+	}
+	header, toc, footer := buildLayout(entries)
+
+	if header.NumEntries != 2 {
+		t.Fatalf("NumEntries = %d, want 2", header.NumEntries)
+	}
+	if got, want := toc[0].Offset, uint64(FooterSize)+8; got != want {
+		t.Errorf("toc[0].Offset = %d, want %d", got, want)
+	}
+	if got, want := toc[1].Offset, uint64(FooterSize)+5; got != want {
+		t.Errorf("toc[1].Offset = %d, want %d", got, want)
+	}
+	if footer.HeaderOffset != header.TOCOffset+uint64(HeaderSize) {
+		t.Errorf("HeaderOffset = %d, want TOCOffset+HeaderSize = %d", footer.HeaderOffset, header.TOCOffset+uint64(HeaderSize))
+	}
+	if header.TOCOffset != uint64(FooterSize)+8+2*uint64(TOCEntrySize) {
+		t.Errorf("TOCOffset = %d, unexpected", header.TOCOffset)
+	}
+	if got, want := toc[0].Hash, sha1.Sum([]byte("a.txt")); got != want {
+		t.Errorf("toc[0].Hash = %x, want SHA-1 of \"a.txt\" = %x", got, want)
+	}
+	if got, want := toc[1].Hash, sha1.Sum([]byte("b.txt")); got != want {
+		t.Errorf("toc[1].Hash = %x, want SHA-1 of \"b.txt\" = %x", got, want)
+	}
+}
+
+func TestOpenSidecarFilename(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "sidecar"})
+
+	exePath, err := os.Executable()
+	if err != nil {
+		t.Skipf("cannot determine executable path: %v", err)
+	}
+
+	name := "gossamer-test-resources.jvlres"
+	sidecar := filepath.Join(filepath.Dir(exePath), name)
+	if err := os.WriteFile(sidecar, raw, 0o644); err != nil {
+		t.Skipf("cannot write sidecar next to test binary: %v", err)
+	}
+	defer os.Remove(sidecar)
+
+	p, err := Open(name)
+	if err != nil {
+		t.Fatalf("Open(%q): %v", name, err)
+	}
+	defer p.Close()
+
+	got, err := p.GetAsset("index.html")
+	if err != nil {
+		t.Fatalf("GetAsset(index.html): %v", err)
+	}
+	if string(got) != "sidecar" {
+		t.Errorf("GetAsset(index.html) = %q, want %q", got, "sidecar")
+	}
+}
+
+func TestOpenRejectsEmptyFilename(t *testing.T) {
+	for _, name := range []string{"", "   "} {
+		if _, err := Open(name); err == nil {
+			t.Errorf("Open(%q) succeeded, want error", name)
+		}
+	}
+}
+
+func ExampleWrite() {
+	dir, err := os.MkdirTemp("", "gossamer-pack-example")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("hello"), 0o644); err != nil {
+		fmt.Println(err)
+		return
+	}
+	var buf bytes.Buffer
+	if err := Write(dir, &buf); err != nil {
+		fmt.Println(err)
+		return
+	}
+	p, err := OpenPack(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	data, err := p.GetAsset("index.html")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(string(data))
+	// Output: hello
+}
