@@ -9,15 +9,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// Open opens a pack either appended to the running executable or located as a file sidecar next to it.
+// Open opens a pack either appended to the running executable or located as a
+// sidecar file named filename next to it.
 func Open(filename string) (*Pack, error) {
-	if filename == nil {
-		return nil, fmtErrorf("filename must not be nil")
-	}
 	if strings.TrimSpace(filename) == "" {
-		return nil, fmt.Errorf("%s: title must not be empty", filename)
+		return nil, fmt.Errorf("filename must not be empty")
 	}
 
 	exePath, err := os.Executable()
