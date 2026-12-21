@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pure:
+    name: Pure Go packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet pure packages
+        run: go vet ./pack/... ./filesystem/... ./config/... ./httpassets/... ./serve/... ./build/... ./runtime/... ./cmd/gossamer/...
+      - name: Test pure packages
+        run: go test ./pack/... ./filesystem/... ./config/... ./httpassets/... ./serve/... ./build/... ./runtime/... ./cmd/gossamer/...
+      - name: Verify pure packages do not import cgo desktop
+        run: |
+          deps="$(go list -deps ./pack/... ./filesystem/... ./config/... ./httpassets/... ./serve/... ./build/... ./runtime/... ./cmd/gossamer/...)"
+          if printf '%s\n' "$deps" | grep -Eq 'github\.com/intrinsicgray/gossamer/desktop|github\.com/intrinsicgray/webview_go'; then
+            echo "cgo dependency leaked into pure packages"
+            exit 1
+          fi
+
+  native:
+    name: Native build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install webkit2gtk (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - name: Build (native)
+        run: go build ./...

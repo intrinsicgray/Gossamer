@@ -1,0 +1,11 @@
+{
+  "title": "Gossamer Minimal Web App",
+  "author": "Intrinsicgray",
+  "version": "0.1.0",
+  "resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "fullscreen": false,
+  "data": {}
+}

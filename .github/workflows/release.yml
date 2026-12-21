@@ -1,0 +1,158 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-linux-x64:
+    name: Runtime linux-x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install webkit2gtk
+        run: sudo apt-get update -q && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - name: Build runtime
+        env:
+          CGO_ENABLED: "1"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/gossamer-runtime-linux-x64 ./cmd/gossamer-runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gossamer-runtime-linux-x64
+          path: dist/gossamer-runtime-linux-x64
+          retention-days: 7
+
+  runtime-linux-arm64:
+    name: Runtime linux-arm64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install webkit2gtk
+        run: sudo apt-get update -q && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - name: Build runtime
+        env:
+          CGO_ENABLED: "1"
+          GOOS: linux
+          GOARCH: arm64
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/gossamer-runtime-linux-arm64 ./cmd/gossamer-runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gossamer-runtime-linux-arm64
+          path: dist/gossamer-runtime-linux-arm64
+          retention-days: 7
+
+  runtime-windows-x64:
+    name: Runtime windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build runtime
+        env:
+          CGO_ENABLED: "1"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags="-s -w" -o dist/gossamer-runtime-windows-x64.exe ./cmd/gossamer-runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gossamer-runtime-windows-x64
+          path: dist/gossamer-runtime-windows-x64.exe
+          retention-days: 7
+
+  cli:
+    name: CLI (${{ matrix.name }})
+    needs:
+      - runtime-linux-x64
+      - runtime-linux-arm64
+      - runtime-windows-x64
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            name: gossamer-linux-x64
+          - goos: linux
+            goarch: arm64
+            name: gossamer-linux-arm64
+          - goos: windows
+            goarch: amd64
+            name: gossamer-windows-x64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Download runtime binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: runtime/embedded
+          pattern: gossamer-runtime-*
+          merge-multiple: true
+      - name: Build CLI
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/${{ matrix.name }} ./cmd/gossamer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+          retention-days: 7
+
+  gather:
+    name: Gather release artifacts
+    needs:
+      - runtime-linux-x64
+      - runtime-linux-arm64
+      - runtime-windows-x64
+      - cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: runtime/embedded
+          pattern: gossamer-runtime-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/cli
+          pattern: gossamer-[lw]*
+          merge-multiple: true
+      - name: List release files
+        run: |
+          ls -l runtime/embedded
+          ls -l dist/cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gossamer-release
+          path: |
+            runtime/embedded/gossamer-runtime-*
+            dist/cli/gossamer-*
+          retention-days: 14

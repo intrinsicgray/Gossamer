@@ -1,6 +1,3 @@
-// Package desktop is the cgo boundary of Gossamer: it opens the native webview
-// window, registers the JavaScript bridge, sets the window icon and manages
-// fullscreen. It is the only package allowed to import webview_go.
 package desktop
 
 import (
@@ -17,21 +14,17 @@ import (
 	webview "github.com/intrinsicgray/webview_go"
 )
 
-// DesktopInitScript is the only script injected into the webview. It marks the
-// page as running inside the desktop host; Gossamer does not alter frontend
-// files.
+// DesktopInitScript is the only script injected into the webview.
+// It marks the page as running inside the desktop host; Gossamer does not alter frontend files.
 const DesktopInitScript = "window.__DESKTOP__ = true;"
 
 // Options configures the desktop window.
 type Options struct {
-	// Config supplies title, resolution, icon, fullscreen and the opaque
-	// config JSON returned by getConfig().
+	// Config supplies title, resolution, icon, fullscreen and the opaque config JSON returned by getConfig().
 	Config *config.Config
-	// Assets is the asset source used for the icon and setIcon(). Packs
-	// implement fs.FS.
+	// Assets is the asset source used for the icon and setIcon(). Packs implement fs.FS.
 	Assets fs.FS
-	// SandboxDir is the per-application user data directory exposed to the
-	// readFile/writeFile/listFiles/setKey/getKey bindings.
+	// SandboxDir is the per-application user data directory exposed to the readFile/writeFile/listFiles/setKey/getKey bindings.
 	SandboxDir string
 	// URL is the local HTTP URL loaded in the webview.
 	URL string
@@ -39,8 +32,7 @@ type Options struct {
 	Debug bool
 }
 
-// Run creates the native window, registers the JavaScript bridge, navigates
-// to URL and runs the UI loop until the window is closed.
+// Run creates the native window, registers the JavaScript bridge, navigates to URL and runs the UI loop until the window is closed.
 func Run(opts Options) error {
 	if opts.Config == nil {
 		return errors.New("desktop: nil config")

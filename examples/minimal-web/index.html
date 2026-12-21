@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gossamer Minimal Web App</title>
+</head>
+<body>
+  <main>
+    <h1>Gossamer minimal web app</h1>
+    <p id="platform"></p>
+  </main>
+  <script>
+    document.getElementById("platform").textContent =
+      window.__DESKTOP__ === true ? "desktop host" : "browser";
+  </script>
+</body>
+</html>
