@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -156,3 +155,20 @@ jobs:
             runtime/embedded/gossamer-runtime-*
             dist/cli/gossamer-*
           retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: gather
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gossamer-release
+          path: release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/runtime/embedded/gossamer-runtime-*
+            release/dist/cli/gossamer-*

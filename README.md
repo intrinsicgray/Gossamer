@@ -176,9 +176,57 @@ are rejected.
 `title` and `author` are required; `resolution`, `version`, `icon`,
 `fullscreen` and `data` are optional.
 
-## Building Gossamer
+## Installation
 
-Requirements:
+### Option 1 — `go install`
+
+If you have Go 1.23 or newer installed, install the CLI with the standard Go
+toolchain:
+
+```sh
+go install github.com/intrinsicgray/gossamer/cmd/gossamer@latest
+```
+
+The binary is installed as `gossamer` in `$(go env GOPATH)/bin` (or `GOBIN` if
+set). Make sure that directory is in your `PATH`. Release tags of the module
+include the prebuilt desktop launchers, so the installed CLI is
+self-contained. You can also pin a specific version, e.g.
+`@v0.1.0`.
+
+### Option 2 — release installer
+
+Prebuilt packages are published as GitHub Release assets for Linux
+(`linux-x64`, `linux-arm64`) and Windows (`windows-x64`), so you do not need Go
+to install the CLI.
+
+**Linux** (installs to `~/.local/bin/gossamer` by default):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.sh | sh
+```
+
+Set `GOSSAMER_INSTALL_DIR` to change the destination (e.g.
+`GOSSAMER_INSTALL_DIR=/usr/local/bin`, with the required permissions) and
+`GOSSAMER_VERSION` to install a specific release tag. Make sure the install
+directory is in your `PATH`; the script prints a reminder if it is not. On
+macOS (or other unsupported OS/architectures) the script points you to
+`go install`.
+
+**Windows** (PowerShell; installs to `%LOCALAPPDATA%\Programs\gossamer\gossamer.exe`
+and adds it to your user `PATH`):
+
+```powershell
+irm https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.ps1 | iex
+```
+
+You can also run the script with parameters:
+`.\install.ps1 -Version v0.1.0 -InstallDir C:\tools\gossamer`.
+
+## Building from source
+
+To work on Gossamer itself or compile from a checkout, you need a C toolchain
+only if you want the cgo desktop packages (`desktop` and
+`cmd/gossamer-runtime`). Requirements:
 
 - Go 1.23 or newer (the module declares `go 1.23`).
 - For the **pure Go** packages and the `gossamer` CLI: no C toolchain needed.
@@ -239,12 +287,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o gossamer.exe ./cmd/gossamer
 | `linux-arm64` | `linux/arm64` | `gossamer-runtime-linux-arm64` |
 | `windows-x64` | `windows/amd64` | `gossamer-runtime-windows-x64.exe` |
 
-The release workflow (`.github/workflows/release.yml`) builds these three
-launchers, downloads them into `runtime/embedded/`, then compiles the CLI with
-the launchers embedded and gathers everything in the `gossamer-release`
-artifact. CI (`.github/workflows/ci.yml`) checks formatting, vets and tests the
-pure packages, verifies that they never import `desktop`/`webview_go`, and
-builds natively on Linux and Windows.
+The release workflow (`.github/workflows/release.yml`) runs on version tags
+(`v*`). It builds the three launchers, downloads them into `runtime/embedded/`,
+compiles the CLI with the launchers embedded, and publishes a GitHub Release
+with the `gossamer-runtime-*` and `gossamer-*` assets. CI
+(`.github/workflows/ci.yml`) also runs on version tags only: it checks
+formatting, vets and tests the pure packages, verifies that they never import
+`desktop`/`webview_go`, and builds natively on Linux and Windows.
 
 ## Using the CLI
 
