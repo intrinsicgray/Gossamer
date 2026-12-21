@@ -12,8 +12,7 @@ import (
 	"strings"
 )
 
-// Open opens a pack either appended to the running executable or located as a
-// sidecar file named filename next to it.
+// Open opens a pack either appended to the running executable or located as a sidecar file named filename next to it.
 func Open(filename string) (*Pack, error) {
 	if strings.TrimSpace(filename) == "" {
 		return nil, fmt.Errorf("filename must not be empty")
@@ -24,23 +23,75 @@ func Open(filename string) (*Pack, error) {
 		return nil, fmt.Errorf("cannot determine executable path: %w", err)
 	}
 
-	if f, err := os.Open(exePath); err == nil {
-		if p, err := OpenPack(f); err == nil {
-			p.closer = f
-			return p, nil
-		}
-		f.Close()
+	if p, err := openFromExecutable(exePath); err == nil {
+		return p, nil
 	}
 
 	resPath := filepath.Join(filepath.Dir(exePath), filename)
-	f, err := os.Open(resPath)
+	p, err := openPackFile(resPath)
 	if err != nil {
 		return nil, fmt.Errorf("no pack found: not embedded in executable, and %q not accessible: %w", resPath, err)
+	}
+	return p, nil
+}
+
+// OpenAuto opens a pack appended to the running executable or the sidecar next to it: <exe>Extension when present, otherwise the only *Extension file in the executable directory.
+func OpenAuto() (*Pack, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("cannot determine executable path: %w", err)
+	}
+	return openAuto(exePath, filepath.Dir(exePath))
+}
+
+func openAuto(exePath, dir string) (*Pack, error) {
+	if p, err := openFromExecutable(exePath); err == nil {
+		return p, nil
+	}
+
+	base := strings.TrimSuffix(filepath.Base(exePath), ".exe")
+	sidecar := filepath.Join(dir, base+Extension)
+	if p, err := openPackFile(sidecar); err == nil {
+		return p, nil
+	}
+
+	matches, err := filepath.Glob(filepath.Join(dir, "*"+Extension))
+	if err != nil {
+		return nil, fmt.Errorf("error scanning %q: %w", dir, err)
+	}
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("no pack found: not embedded in executable, no %q sidecar, and no %s file in %q", sidecar, Extension, dir)
+	case 1:
+		return openPackFile(matches[0])
+	default:
+		return nil, fmt.Errorf("multiple %s files found in %q: %v", Extension, dir, matches)
+	}
+}
+
+func openFromExecutable(exePath string) (*Pack, error) {
+	f, err := os.Open(exePath)
+	if err != nil {
+		return nil, err
 	}
 	p, err := OpenPack(f)
 	if err != nil {
 		f.Close()
-		return nil, fmt.Errorf("invalid pack in %q: %w", resPath, err)
+		return nil, err
+	}
+	p.closer = f
+	return p, nil
+}
+
+func openPackFile(path string) (*Pack, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	p, err := OpenPack(f)
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("invalid pack in %q: %w", path, err)
 	}
 	p.closer = f
 	return p, nil

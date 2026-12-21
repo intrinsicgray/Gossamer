@@ -270,6 +270,122 @@ func TestOpenRejectsEmptyFilename(t *testing.T) {
 	}
 }
 
+func TestOpenAutoConventionSidecar(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "convention"})
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "myapp")
+	if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "myapp"+Extension), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openAuto(exe, dir)
+	if err != nil {
+		t.Fatalf("openAuto: %v", err)
+	}
+	got, err := p.GetAsset("index.html")
+	if err != nil {
+		t.Fatalf("GetAsset(index.html): %v", err)
+	}
+	if string(got) != "convention" {
+		t.Errorf("GetAsset(index.html) = %q, want %q", got, "convention")
+	}
+}
+
+func TestOpenAutoConventionStripsExeSuffix(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "windows"})
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "myapp.exe")
+	if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "myapp"+Extension), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openAuto(exe, dir)
+	if err != nil {
+		t.Fatalf("openAuto: %v", err)
+	}
+	if _, err := p.GetAsset("index.html"); err != nil {
+		t.Fatalf("GetAsset(index.html): %v", err)
+	}
+}
+
+func TestOpenAutoFallsBackToSinglePack(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "fallback"})
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "myapp")
+	if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "custom"+Extension), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openAuto(exe, dir)
+	if err != nil {
+		t.Fatalf("openAuto: %v", err)
+	}
+	if _, err := p.GetAsset("index.html"); err != nil {
+		t.Fatalf("GetAsset(index.html): %v", err)
+	}
+}
+
+func TestOpenAutoEmbeddedPack(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "embedded"})
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "myapp")
+	if err := os.WriteFile(exe, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openAuto(exe, dir)
+	if err != nil {
+		t.Fatalf("openAuto: %v", err)
+	}
+	got, err := p.GetAsset("index.html")
+	if err != nil {
+		t.Fatalf("GetAsset(index.html): %v", err)
+	}
+	if string(got) != "embedded" {
+		t.Errorf("GetAsset(index.html) = %q, want %q", got, "embedded")
+	}
+}
+
+func TestOpenAutoErrors(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "x"})
+
+	t.Run("no pack", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "myapp")
+		if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openAuto(exe, dir); err == nil {
+			t.Fatal("openAuto with no pack succeeded, want error")
+		}
+	})
+
+	t.Run("ambiguous packs", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "myapp")
+		if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"one" + Extension, "two" + Extension} {
+			if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := openAuto(exe, dir); err == nil {
+			t.Fatal("openAuto with ambiguous packs succeeded, want error")
+		}
+	})
+}
+
 func ExampleWrite() {
 	dir, err := os.MkdirTemp("", "gossamer-pack-example")
 	if err != nil {

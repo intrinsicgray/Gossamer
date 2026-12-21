@@ -25,6 +25,9 @@ const (
 	FooterSize   = int64(12)
 )
 
+// Extension is the conventional file extension of resource packs.
+const Extension = ".gsres"
+
 var Endian = binary.LittleEndian
 
 // Header is 16 bytes, little-endian.
