@@ -50,6 +50,7 @@ var targets = []TargetInfo{
 	},
 }
 
+//go:embed embedded/*
 var embeddedFS embed.FS
 
 // SupportedTargets returns the supported runtime targets in stable order.

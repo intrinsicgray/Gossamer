@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -123,6 +124,29 @@ func TestExtractFromFS(t *testing.T) {
 
 	if err := extractFrom(fsys, WindowsX64, dest); err == nil {
 		t.Error("extractFrom with missing binary succeeded, want error")
+	}
+}
+
+func TestEmbeddedFiles(t *testing.T) {
+	fsys := Files()
+	if _, err := fs.ReadFile(fsys, "embedded/README.md"); err != nil {
+		t.Fatalf("embedded FS does not include embedded/README.md: %v", err)
+	}
+	entries, err := fs.ReadDir(fsys, "embedded")
+	if err != nil {
+		t.Fatalf("read embedded dir: %v", err)
+	}
+	present := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		present[e.Name()] = true
+	}
+	for _, target := range SupportedTargets() {
+		if !present[target.BinaryName] {
+			continue
+		}
+		if _, err := Read(target.Name); err != nil {
+			t.Errorf("Read(%q): %v", target.Name, err)
+		}
 	}
 }
 
