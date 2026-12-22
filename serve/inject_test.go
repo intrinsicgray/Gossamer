@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -58,6 +59,19 @@ func TestInjectReloadScript(t *testing.T) {
 		iw := &injectWriter{ResponseWriter: rec}
 		if iw.shouldBuffer(200) {
 			t.Error("shouldBuffer true with Content-Encoding set")
+		}
+	})
+
+	t.Run("partial content not buffered", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "text/html")
+		iw := &injectWriter{ResponseWriter: rec}
+		if iw.shouldBuffer(http.StatusPartialContent) {
+			t.Error("shouldBuffer true for 206 Partial Content")
+		}
+		rec.Header().Set("Content-Range", "bytes 0-1/10")
+		if iw.shouldBuffer(http.StatusOK) {
+			t.Error("shouldBuffer true with Content-Range set")
 		}
 	})
 }

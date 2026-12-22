@@ -12,7 +12,6 @@ package pack
 import (
 	"encoding/binary"
 	"io"
-	"sync"
 )
 
 const (
@@ -58,7 +57,7 @@ type Pack struct {
 	Footer  Footer
 
 	index  map[[20]byte]int
-	reader io.ReadSeeker
+	at     io.ReaderAt
+	size   int64
 	closer io.Closer
-	mutex  sync.Mutex
 }

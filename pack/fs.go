@@ -1,7 +1,7 @@
 package pack
 
 import (
-	"bytes"
+	"io"
 	"io/fs"
 	"path"
 	"time"
@@ -12,19 +12,24 @@ var (
 	_ fs.ReadFileFS = (*Pack)(nil)
 )
 
-// Open implements fs.FS. Only regular asset files are exposed; paths are slash-separated asset names relative to the pack root. Directories are not listed.
+// Open implements fs.FS. Only regular asset files are exposed; paths are
+// slash-separated asset names relative to the pack root. Directories are not
+// listed. The returned file reads directly from the underlying pack stream
+// instead of loading the whole asset into memory.
 func (p *Pack) Open(name string) (fs.File, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
 	}
-	data, err := p.GetAsset(name)
-	if err != nil {
+	e, present := p.find(name)
+	if !present {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
+	size := int64(e.Size)
+	start := p.size - int64(e.Offset)
 	return &packFile{
-		Reader: bytes.NewReader(data),
-		name:   name,
-		size:   int64(len(data)),
+		SectionReader: io.NewSectionReader(p.at, start, size),
+		name:          name,
+		size:          size,
 	}, nil
 }
 
@@ -41,10 +46,15 @@ func (p *Pack) ReadFile(name string) ([]byte, error) {
 }
 
 type packFile struct {
-	*bytes.Reader
+	*io.SectionReader
 	name string
 	size int64
 }
+
+var (
+	_ fs.File       = (*packFile)(nil)
+	_ io.ReadSeeker = (*packFile)(nil)
+)
 
 func (f *packFile) Stat() (fs.FileInfo, error) {
 	return packFileInfo{name: f.name, size: f.size}, nil

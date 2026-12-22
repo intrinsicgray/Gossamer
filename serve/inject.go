@@ -26,6 +26,12 @@ const reloadScript = `<script>
 `
 
 func serveWithInjection(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	if r.Method == http.MethodHead {
+		// HEAD responses have no body to inject; passing them through keeps
+		// the handler's Content-Length intact.
+		next.ServeHTTP(w, r)
+		return
+	}
 	iw := &injectWriter{ResponseWriter: w}
 	next.ServeHTTP(iw, r)
 	iw.finish()
@@ -43,7 +49,10 @@ type injectWriter struct {
 }
 
 func (w *injectWriter) shouldBuffer(status int) bool {
-	if status == http.StatusNoContent || status == http.StatusNotModified || status < 200 {
+	if status == http.StatusNoContent || status == http.StatusNotModified || status == http.StatusPartialContent || status < 200 {
+		return false
+	}
+	if w.Header().Get("Content-Range") != "" {
 		return false
 	}
 	if w.Header().Get("Content-Encoding") != "" {

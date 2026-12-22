@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Open opens a pack either appended to the running executable or located as a sidecar file named filename next to it.
@@ -97,8 +98,17 @@ func openPackFile(path string) (*Pack, error) {
 	return p, nil
 }
 
-// OpenPack parses a pack from an existing reader. The reader must remain open until Pack.GetAsset is no longer used.
+// OpenPack parses a pack from an existing reader. The reader must remain open
+// until the Pack and every file returned by Open are no longer used.
 func OpenPack(r io.ReadSeeker) (*Pack, error) {
+	total, err := r.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, fmt.Errorf("error determining pack size: %w", err)
+	}
+	if total < 0 {
+		return nil, fmt.Errorf("invalid pack size %d", total)
+	}
+
 	footer, err := readFooter(r)
 	if err != nil {
 		return nil, err
@@ -116,10 +126,21 @@ func OpenPack(r io.ReadSeeker) (*Pack, error) {
 
 	index := make(map[[20]byte]int, len(entries))
 	for i, e := range entries {
+		if e.Offset > uint64(total) {
+			return nil, fmt.Errorf("entry %d offset %d exceeds pack size %d", i, e.Offset, total)
+		}
+		if e.Size > e.Offset {
+			return nil, fmt.Errorf("entry %d size %d exceeds offset %d", i, e.Size, e.Offset)
+		}
 		if _, dup := index[e.Hash]; dup {
 			return nil, fmt.Errorf("duplicate hash in TOC at entry %d (corrupt pack or hash collision)", i)
 		}
 		index[e.Hash] = i
+	}
+
+	var at io.ReaderAt = &lockedReaderAt{r: r}
+	if direct, ok := r.(io.ReaderAt); ok {
+		at = direct
 	}
 
 	return &Pack{
@@ -127,7 +148,8 @@ func OpenPack(r io.ReadSeeker) (*Pack, error) {
 		Entries: entries,
 		Footer:  *footer,
 		index:   index,
-		reader:  r,
+		at:      at,
+		size:    total,
 	}, nil
 }
 
@@ -139,30 +161,54 @@ func (p *Pack) Close() error {
 	return nil
 }
 
-// GetAsset returns the raw bytes of the named asset. The name is the slash-separated path relative to the packaged root.
-func (p *Pack) GetAsset(name string) ([]byte, error) {
+func (p *Pack) find(name string) (TOCEntry, bool) {
 	h := sha1.Sum([]byte(name))
-
 	i, present := p.index[h]
 	if !present {
-		return nil, fmt.Errorf("asset %q not found", name)
+		return TOCEntry{}, false
 	}
-	e := p.Entries[i]
+	return p.Entries[i], true
+}
 
-	p.mutex.Lock()
-	defer p.mutex.Unlock()
-
-	if _, err := safeNegativeSeek(p.reader, e.Offset); err != nil {
-		return nil, fmt.Errorf("error seeking asset %q: %w", name, err)
+// GetAsset returns the raw bytes of the named asset. The name is the slash-separated path relative to the packaged root.
+func (p *Pack) GetAsset(name string) ([]byte, error) {
+	e, present := p.find(name)
+	if !present {
+		return nil, fmt.Errorf("asset %q not found", name)
 	}
 	if e.Size > uint64(math.MaxInt) {
 		return nil, fmt.Errorf("asset %q is too large: %d bytes", name, e.Size)
 	}
+
 	buf := make([]byte, e.Size)
-	if _, err := io.ReadFull(p.reader, buf); err != nil {
+	if len(buf) == 0 {
+		return buf, nil
+	}
+	offset := p.size - int64(e.Offset)
+	if _, err := p.at.ReadAt(buf, offset); err != nil {
 		return nil, fmt.Errorf("error reading asset %q: %w", name, err)
 	}
 	return buf, nil
+}
+
+// lockedReaderAt adapts an io.ReadSeeker that is not safe for concurrent use
+// into an io.ReaderAt by serializing seek and read.
+type lockedReaderAt struct {
+	mu sync.Mutex
+	r  io.ReadSeeker
+}
+
+func (a *lockedReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, err := a.r.Seek(off, io.SeekStart); err != nil {
+		return 0, err
+	}
+	n, err := io.ReadFull(a.r, p)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = io.EOF
+	}
+	return n, err
 }
 
 func safeNegativeSeek(r io.ReadSeeker, offset uint64) (int64, error) {

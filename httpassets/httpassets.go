@@ -1,7 +1,9 @@
 package httpassets
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -9,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -80,7 +81,7 @@ func New(fsys fs.FS, opts Options) http.Handler {
 		}
 
 		name := resolveName(r.URL.Path, opts.Index)
-		data, err := fs.ReadFile(fsys, name)
+		f, err := fsys.Open(name)
 		if err != nil {
 			if redirectToDirectory(w, r, fsys, opts.Index) {
 				return
@@ -97,13 +98,34 @@ func New(fsys fs.FS, opts Options) http.Handler {
 			return
 		}
 
-		header.Set("Content-Type", contentType(name))
-		header.Set("Content-Length", strconv.Itoa(len(data)))
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodHead {
+		info, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			http.Error(w, "cannot read asset", http.StatusInternalServerError)
 			return
 		}
-		_, _ = w.Write(data)
+		if info.IsDir() {
+			_ = f.Close()
+			if redirectToDirectory(w, r, fsys, opts.Index) {
+				return
+			}
+			http.NotFound(w, r)
+			return
+		}
+		defer func() { _ = f.Close() }()
+
+		header.Set("Content-Type", contentType(name))
+		if rs, ok := f.(io.ReadSeeker); ok {
+			http.ServeContent(w, r, name, info.ModTime(), rs)
+			return
+		}
+
+		data, err := io.ReadAll(f)
+		if err != nil {
+			http.Error(w, "cannot read asset", http.StatusInternalServerError)
+			return
+		}
+		http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(data))
 	})
 }
 

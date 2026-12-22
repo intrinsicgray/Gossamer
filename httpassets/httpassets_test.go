@@ -2,6 +2,8 @@ package httpassets
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -249,6 +251,165 @@ func TestCORSOptions(t *testing.T) {
 				t.Errorf("Cross-Origin-Resource-Policy = %q, want %q", got, tc.wantCORP)
 			}
 		})
+	}
+}
+
+func TestRangeRequests(t *testing.T) {
+	const content = "0123456789"
+
+	check := func(t *testing.T, handler http.Handler, urlPath string) {
+		t.Helper()
+
+		t.Run("closed range", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, urlPath, nil)
+			req.Header.Set("Range", "bytes=2-5")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusPartialContent {
+				t.Fatalf("status = %d, want 206", rec.Code)
+			}
+			if got := rec.Body.String(); got != content[2:6] {
+				t.Errorf("body = %q, want %q", got, content[2:6])
+			}
+			if got, want := rec.Header().Get("Content-Range"), fmt.Sprintf("bytes 2-5/%d", len(content)); got != want {
+				t.Errorf("Content-Range = %q, want %q", got, want)
+			}
+			if got, want := rec.Header().Get("Content-Length"), "4"; got != want {
+				t.Errorf("Content-Length = %q, want %q", got, want)
+			}
+			if got := rec.Header().Get("Accept-Ranges"); got != "bytes" {
+				t.Errorf("Accept-Ranges = %q, want bytes", got)
+			}
+		})
+
+		t.Run("suffix range", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, urlPath, nil)
+			req.Header.Set("Range", "bytes=-3")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusPartialContent {
+				t.Fatalf("status = %d, want 206", rec.Code)
+			}
+			if got := rec.Body.String(); got != content[len(content)-3:] {
+				t.Errorf("body = %q, want %q", got, content[len(content)-3:])
+			}
+		})
+
+		t.Run("unsatisfiable range", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, urlPath, nil)
+			req.Header.Set("Range", "bytes=50-60")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+				t.Errorf("status = %d, want 416", rec.Code)
+			}
+			if got, want := rec.Header().Get("Content-Range"), fmt.Sprintf("bytes */%d", len(content)); got != want {
+				t.Errorf("Content-Range = %q, want %q", got, want)
+			}
+		})
+
+		t.Run("HEAD", func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, urlPath, nil))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if rec.Body.Len() != 0 {
+				t.Errorf("HEAD body length = %d, want 0", rec.Body.Len())
+			}
+			if got, want := rec.Header().Get("Content-Length"), fmt.Sprint(len(content)); got != want {
+				t.Errorf("Content-Length = %q, want %q", got, want)
+			}
+		})
+	}
+
+	t.Run("dir", func(t *testing.T) {
+		dir := writeAssets(t, map[string]string{"data.txt": content})
+		check(t, Dir(dir, Options{}), "/data.txt")
+	})
+
+	t.Run("pack", func(t *testing.T) {
+		dir := writeAssets(t, map[string]string{"data.txt": content})
+		var buf bytes.Buffer
+		if err := pack.Write(dir, &buf); err != nil {
+			t.Fatalf("pack.Write: %v", err)
+		}
+		p, err := pack.OpenPack(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			t.Fatalf("pack.OpenPack: %v", err)
+		}
+		check(t, New(p, Options{}), "/data.txt")
+	})
+}
+
+// noReadFileFS implements fs.ReadFileFS but rejects ReadFile so tests ensure
+// the handler streams assets through Open instead of loading them.
+type noReadFileFS struct {
+	fsys fs.FS
+}
+
+func (n noReadFileFS) Open(name string) (fs.File, error) { return n.fsys.Open(name) }
+
+func (n noReadFileFS) ReadFile(name string) ([]byte, error) {
+	return nil, errors.New("ReadFile must not be called")
+}
+
+func TestHandlerUsesOpenNotReadFile(t *testing.T) {
+	fsys := noReadFileFS{fsys: fstest.MapFS{
+		"index.html": {Data: []byte("<html>streamed</html>")},
+	}}
+	handler := New(fsys, Options{})
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := rec.Body.String(); got != "<html>streamed</html>" {
+		t.Errorf("body = %q", got)
+	}
+}
+
+// plainFile hides optional methods of the wrapped fs.File, such as io.Seeker.
+type plainFile struct {
+	fs.File
+}
+
+type nonSeekableFS struct {
+	fsys fs.FS
+}
+
+func (n nonSeekableFS) Open(name string) (fs.File, error) {
+	f, err := n.fsys.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return plainFile{f}, nil
+}
+
+func TestHandlerNonSeekableFallback(t *testing.T) {
+	fsys := nonSeekableFS{fsys: fstest.MapFS{
+		"data.txt": {Data: []byte("0123456789")},
+	}}
+	handler := New(fsys, Options{})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/data.txt", nil)
+	req.Header.Set("Range", "bytes=2-5")
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206", rec.Code)
+	}
+	if got := rec.Body.String(); got != "2345" {
+		t.Errorf("body = %q, want %q", got, "2345")
+	}
+	if got, want := rec.Header().Get("Content-Range"), "bytes 2-5/10"; got != want {
+		t.Errorf("Content-Range = %q, want %q", got, want)
 	}
 }
 

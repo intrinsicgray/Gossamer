@@ -173,7 +173,10 @@ examples/minimal-web/  minimal web app example
   points back to the header. All offsets are **negative relative to EOF**, so a
   pack can be placed at the end of an executable or in a sidecar file. Entries
   are written in sorted order for deterministic builds. `Pack` implements
-  `fs.FS` and `fs.ReadFileFS`.
+  `fs.FS` and `fs.ReadFileFS`; `Open` streams directly from the underlying
+  pack stream (the file implements `io.ReadSeeker`) without loading the whole
+  asset into memory, and `OpenPack` rejects TOC entries whose offset or size
+  fall outside the pack.
 
   Opening helpers:
 
@@ -191,7 +194,10 @@ examples/minimal-web/  minimal web app example
   (`http://<Host>`) and `Cross-Origin-Resource-Policy` to `same-origin`;
   `Options.CORS` accepts a custom origin, `*` (`CORSAny`) or `none`
   (`CORSDisabled`), and `Options.CrossOriginResourcePolicy` overrides the
-  resource policy (e.g. `cross-origin`). It also sets deterministic web MIME
+  resource policy (e.g. `cross-origin`). Assets are opened with `fs.Open` and
+  served with `http.ServeContent`, so `Range`/`206`/`416`, `HEAD` and
+  conditional requests work for both `Dir` and `Pack` (non-seekable `fs.FS`
+  implementations fall back to buffering). It also sets deterministic web MIME
   types (with `mime.TypeByExtension` fallback) and optional
   `Cache-Control: no-store` (`Options.NoCache`). `httpassets.Dir(root, opts)`
   is a shortcut around `os.DirFS(root)`.
@@ -227,9 +233,13 @@ examples/minimal-web/  minimal web app example
   (`github.com/intrinsicgray/webview_go`, an Intrinsicgray fork using
   WebKitGTK 4.1 on Linux), sets title/size, optionally applies the icon and
   fullscreen state, inits `window.__DESKTOP__ = true;`, registers the
-  JavaScript bridge, navigates to the local URL and runs the UI loop.
-  Subpackages `desktop/fullscreen` and `desktop/icon` contain the per-OS
-  native helpers (GTK on Linux, Cocoa on macOS, User32 on Windows).
+  JavaScript bridge, restricts navigation to the local server origin, navigates
+  to the local URL and runs the UI loop. Subpackages `desktop/fullscreen`,
+  `desktop/icon` and `desktop/navguard` contain the per-OS native helpers and
+  the testable origin policy; `desktop/icon/ico` parses Windows `.ico` images.
+  The Windows helpers preserve and restore the original window style when
+  toggling fullscreen, and pass per-size raw icon images to User32 instead of
+  the whole `.ico` file.
 - **`cmd/gossamer`** — CLI with `serve` and `build` commands (Cobra).
 - **`cmd/gossamer-runtime`** — desktop launcher: opens the pack with
   `pack.OpenAuto()`, parses `config.json`, computes the user data directory,
@@ -240,8 +250,10 @@ examples/minimal-web/  minimal web app example
 
 When running under the desktop host, the Go bindings are exposed as
 asynchronous functions on `window`: each returns a `Promise`, so use `await`
-(or `.then(...)`). The promise resolves to the value described below, or
-rejects with the error.
+(or `.then(...)`). Binding callbacks run on Go worker goroutines rather than on
+the webview UI thread, so several calls may execute concurrently. UI changes
+are dispatched back to the UI thread internally; the promise resolves to the
+value described below, or rejects with the error.
 
 ```js
 const cfg = await window.getConfig();
@@ -263,6 +275,13 @@ Since the bindings are properties of `window`, the bare name (e.g.
 `getConfig()`) also resolves to the same function, but `window.<name>()` is
 clearer. All file access goes through `filesystem.SafePath`; paths escaping the
 sandbox are rejected.
+
+The webview is locked to the origin of the local server URL: navigations to
+other origins are cancelled and new windows are blocked, so external pages
+never load with the bridge injected. Bridge requests also carry a random
+per-session token checked by the webview wrapper. This requires the
+`webview_go` fork revision that provides `SetNavigationGuard` and
+`SetBindingToken`, plus the asynchronous binding callback behaviour.
 
 ### Example `config.json`
 
@@ -331,7 +350,8 @@ Run tests:
 ```sh
 # Pure Go packages (work anywhere):
 go test ./config/... ./filesystem/... ./httpassets/... ./pack/... \
-        ./runtime/... ./serve/... ./build/... ./cmd/gossamer/...
+        ./runtime/... ./serve/... ./build/... ./cmd/gossamer/... \
+        ./desktop/navguard/... ./desktop/icon/ico/...
 
 # Everything, including the cgo desktop packages (needs the native deps):
 go test ./...

@@ -141,6 +141,44 @@ func TestOpenPackRejectsCorruptedPacks(t *testing.T) {
 	}
 }
 
+func TestOpenPackRejectsOutOfBoundsEntries(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "hello", "data.bin": "0123456789"})
+	p, err := OpenPack(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+	tocStart := len(raw) - int(p.Header.TOCOffset)
+	hash := sha1.Sum([]byte("index.html"))
+	entryIdx := -1
+	for i, e := range p.Entries {
+		if e.Hash == hash {
+			entryIdx = i
+			break
+		}
+	}
+	if entryIdx < 0 {
+		t.Fatal("index.html not found in TOC")
+	}
+	offsetAt := tocStart + entryIdx*int(TOCEntrySize) + 20
+	sizeAt := offsetAt + 8
+
+	t.Run("offset beyond pack", func(t *testing.T) {
+		corrupt := append([]byte(nil), raw...)
+		Endian.PutUint64(corrupt[offsetAt:offsetAt+8], uint64(len(raw))+1)
+		if _, err := OpenPack(bytes.NewReader(corrupt)); err == nil {
+			t.Fatal("OpenPack accepted an entry with offset beyond the pack, want error")
+		}
+	})
+
+	t.Run("size larger than offset", func(t *testing.T) {
+		corrupt := append([]byte(nil), raw...)
+		Endian.PutUint64(corrupt[sizeAt:sizeAt+8], 1<<20)
+		if _, err := OpenPack(bytes.NewReader(corrupt)); err == nil {
+			t.Fatal("OpenPack accepted an entry whose size exceeds its offset, want error")
+		}
+	})
+}
+
 func TestWriteEmptyDirectory(t *testing.T) {
 	var buf bytes.Buffer
 	if err := Write(t.TempDir(), &buf); err != nil {

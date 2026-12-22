@@ -311,6 +311,80 @@ func TestHTTPAssetsHandler(t *testing.T) {
 	}
 }
 
+func TestLiveReloadRangeAndHead(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>x</title></head><body>body</body></html>`
+	fsys := fstest.MapFS{
+		"index.html": {Data: []byte(page)},
+		"data.txt":   {Data: []byte("0123456789")},
+	}
+	handler := httpassets.New(fsys, httpassets.Options{})
+	srv := startTestServer(t, handler, Options{LiveReload: true})
+
+	t.Run("HEAD keeps Content-Length", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodHead, srv.URL()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("HEAD /: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if resp.ContentLength != int64(len(page)) {
+			t.Errorf("Content-Length = %d, want %d", resp.ContentLength, len(page))
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(body) != 0 {
+			t.Errorf("HEAD body length = %d, want 0", len(body))
+		}
+	})
+
+	t.Run("206 is not injected", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Range", "bytes=10-19")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET / range: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusPartialContent {
+			t.Fatalf("status = %d, want 206", resp.StatusCode)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != page[10:20] {
+			t.Errorf("body = %q, want %q", body, page[10:20])
+		}
+		if strings.Contains(string(body), "__GOSSAMER_RELOAD__") {
+			t.Error("reload script injected into a partial response")
+		}
+		if got, want := resp.Header.Get("Content-Range"), fmt.Sprintf("bytes 10-19/%d", len(page)); got != want {
+			t.Errorf("Content-Range = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("full response is still injected", func(t *testing.T) {
+		resp, body := getBody(t, srv.URL()+"/")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if !strings.Contains(body, "__GOSSAMER_RELOAD__") {
+			t.Errorf("full HTML response missing reload script: %q", body)
+		}
+	})
+}
+
 func TestHostGuard(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "ok")

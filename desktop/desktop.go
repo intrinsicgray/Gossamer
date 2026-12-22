@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,8 +13,16 @@ import (
 	"github.com/intrinsicgray/gossamer/config"
 	"github.com/intrinsicgray/gossamer/desktop/fullscreen"
 	"github.com/intrinsicgray/gossamer/desktop/icon"
+	"github.com/intrinsicgray/gossamer/desktop/navguard"
 	webview "github.com/intrinsicgray/webview_go"
 )
+
+// guardedWebView is implemented by the Intrinsicgray webview_go fork. It is
+// checked at runtime so the package still compiles against older revisions.
+type guardedWebView interface {
+	SetNavigationGuard(fn func(url string) bool)
+	SetBindingToken(token string)
+}
 
 // DesktopInitScript is the only script injected into the webview.
 // It marks the page as running inside the desktop host; Gossamer does not alter frontend files.
@@ -47,6 +57,15 @@ func Run(opts Options) error {
 		return errors.New("desktop: empty URL")
 	}
 
+	guard, err := navguard.New(opts.URL)
+	if err != nil {
+		return fmt.Errorf("desktop: navigation guard: %w", err)
+	}
+	token, err := newBindingToken()
+	if err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(opts.SandboxDir, 0o755); err != nil {
 		return fmt.Errorf("desktop: create sandbox dir: %w", err)
 	}
@@ -61,6 +80,13 @@ func Run(opts Options) error {
 		return errors.New("desktop: cannot create webview")
 	}
 	defer w.Destroy()
+
+	guarded, ok := w.(guardedWebView)
+	if !ok {
+		return errors.New("desktop: webview_go does not support navigation guards or binding tokens; update the dependency")
+	}
+	guarded.SetBindingToken(token)
+	guarded.SetNavigationGuard(guard)
 
 	w.SetTitle(opts.Config.Title)
 	w.SetSize(
@@ -89,6 +115,14 @@ func Run(opts Options) error {
 	w.Navigate(opts.URL)
 	w.Run()
 	return nil
+}
+
+func newBindingToken() (string, error) {
+	var buf [32]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("desktop: generate binding token: %w", err)
+	}
+	return hex.EncodeToString(buf[:]), nil
 }
 
 func rawConfigJSON(cfg *config.Config) (json.RawMessage, error) {

@@ -3,8 +3,8 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/intrinsicgray/webview_go v0.0.0-20260918124317-514e00873bbb h1:6F0rPqFPo5cdwlPCK2Us2Sn/UHXOX/sklhKfOtaF0G4=
-github.com/intrinsicgray/webview_go v0.0.0-20260918124317-514e00873bbb/go.mod h1:3kcLnrCkmsl4PmgNrWoCvkuSzZoqjCtUGVPf/7ose5Q=
+github.com/intrinsicgray/webview_go v0.0.0-20261222125142-4ecd8badf0b8 h1:3PK4PJUqlUYV8TjpJEsIomqYEG1WwXzCC5CEG40jt/U=
+github.com/intrinsicgray/webview_go v0.0.0-20261222125142-4ecd8badf0b8/go.mod h1:3kcLnrCkmsl4PmgNrWoCvkuSzZoqjCtUGVPf/7ose5Q=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
