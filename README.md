@@ -57,6 +57,9 @@ irm https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.ps1 | 
 
 Parameters: `.\install.ps1 -Version v0.1.0 -InstallDir C:\tools\gossamer`.
 
+Both installers download the release `SHA256SUMS` file and verify the binary
+checksum before replacing an existing installation.
+
 ## Quick start
 
 ### 1. Write a minimal app
@@ -345,6 +348,9 @@ Build the launcher directly:
 go build -o gossamer-runtime ./cmd/gossamer-runtime
 ```
 
+On Windows, build the launcher with `-ldflags="-H=windowsgui"` so packaged
+applications run as GUI-subsystem executables without opening a console window.
+
 Run tests:
 
 ```sh
@@ -372,11 +378,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o gossamer.exe ./cmd/gossamer
 | `windows-x64` | `windows/amd64` | `gossamer-runtime-windows-x64.exe` |
 
 The release workflow (`.github/workflows/release.yml`) runs on version tags
-(`v*`). It builds the three launchers, downloads them into `runtime/embedded/`,
-compiles the CLI with the launchers embedded, and publishes a GitHub Release
-with the `gossamer-runtime-*` and `gossamer-*` assets. CI
-(`.github/workflows/ci.yml`) also runs on version tags only: it checks
-formatting, vets and tests the pure packages, verifies that they never import
+(`v*`). It builds the three launchers (the Windows one with `-H=windowsgui`),
+downloads them into `runtime/embedded/`, compiles the CLI with the launchers
+embedded, generates a `SHA256SUMS` file, and publishes a GitHub Release with
+the `gossamer-runtime-*`, `gossamer-*` and `SHA256SUMS` assets. CI
+(`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests and version
+tags: it checks formatting, vets and tests the pure packages (including
+`desktop/navguard` and `desktop/icon/ico`), verifies that they never import
 `desktop`/`webview_go`, and builds natively on Linux and Windows.
 
 ## CLI reference

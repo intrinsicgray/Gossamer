@@ -48,21 +48,44 @@ esac
 
 asset="gossamer-${os_name}-${arch_name}"
 if [ "$version" = "latest" ]; then
-	url="https://github.com/${repo}/releases/latest/download/${asset}"
+	release_base="https://github.com/${repo}/releases/latest/download"
 else
-	url="https://github.com/${repo}/releases/download/${version}/${asset}"
+	release_base="https://github.com/${repo}/releases/download/${version}"
 fi
+url="${release_base}/${asset}"
+checksums_url="${release_base}/SHA256SUMS"
+
+fetch() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL "$1" -o "$2"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -qO "$2" "$1"
+	else
+		echo "gossamer: curl or wget is required to download $1" >&2
+		exit 1
+	fi
+}
 
 mkdir -p "$install_dir"
 tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
+sums="$(mktemp)"
+trap 'rm -f "$tmp" "$sums"' EXIT
 
-if command -v curl >/dev/null 2>&1; then
-	curl -fsSL "$url" -o "$tmp"
-elif command -v wget >/dev/null 2>&1; then
-	wget -qO "$tmp" "$url"
+fetch "$url" "$tmp"
+fetch "$checksums_url" "$sums"
+
+if command -v sha256sum >/dev/null 2>&1; then
+	actual="$(sha256sum "$tmp" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+	actual="$(shasum -a 256 "$tmp" | awk '{print $1}')"
 else
-	echo "gossamer: curl or wget is required to download $url" >&2
+	echo "gossamer: sha256sum or shasum is required to verify $asset" >&2
+	exit 1
+fi
+
+expected="$(awk -v name="$asset" '$2 == name { print $1 }' "$sums")"
+if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+	echo "gossamer: checksum verification failed for $asset" >&2
 	exit 1
 fi
 

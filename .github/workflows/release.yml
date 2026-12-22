@@ -72,7 +72,7 @@ jobs:
           GOARCH: amd64
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags="-s -w" -o dist/gossamer-runtime-windows-x64.exe ./cmd/gossamer-runtime
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/gossamer-runtime-windows-x64.exe ./cmd/gossamer-runtime
       - uses: actions/upload-artifact@v4
         with:
           name: gossamer-runtime-windows-x64
@@ -144,16 +144,22 @@ jobs:
           path: dist/cli
           pattern: gossamer-[lw]*
           merge-multiple: true
+      - name: Generate checksums
+        run: |
+          (cd runtime/embedded && sha256sum gossamer-runtime-*) > dist/SHA256SUMS
+          (cd dist/cli && sha256sum gossamer-*) >> dist/SHA256SUMS
       - name: List release files
         run: |
           ls -l runtime/embedded
           ls -l dist/cli
+          cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: gossamer-release
           path: |
             runtime/embedded/gossamer-runtime-*
             dist/cli/gossamer-*
+            dist/SHA256SUMS
           retention-days: 14
 
   publish:
@@ -172,3 +178,4 @@ jobs:
           files: |
             release/runtime/embedded/gossamer-runtime-*
             release/dist/cli/gossamer-*
+            release/dist/SHA256SUMS
