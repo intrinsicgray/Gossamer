@@ -30,10 +30,11 @@ func writeAssets(t *testing.T, files map[string]string) string {
 
 func TestDirHandler(t *testing.T) {
 	dir := writeAssets(t, map[string]string{
-		"index.html":     "<html><body>home</body></html>",
-		"js/app.js":      "console.log('ok');",
-		"css/style.css":  "body { margin: 0; }",
-		"sub/index.html": "<html>sub</html>",
+		"index.html":       "<html><body>home</body></html>",
+		"js/app.js":        "console.log('ok');",
+		"css/style.css":    "body { margin: 0; }",
+		"sub/index.html":   "<html>sub</html>",
+		"noindex/file.txt": "no index here",
 	})
 	handler := Dir(dir, Options{NoCache: true})
 
@@ -85,6 +86,40 @@ func TestDirHandler(t *testing.T) {
 		}
 		if got := rec.Body.String(); got != "<html>sub</html>" {
 			t.Errorf("body = %q", got)
+		}
+	})
+
+	t.Run("directory URL without slash redirects", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub?theme=dark", nil))
+
+		if rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("status = %d, want 301", rec.Code)
+		}
+		if got, want := rec.Header().Get("Location"), "/sub/?theme=dark"; got != want {
+			t.Errorf("Location = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("HEAD directory redirect has no body", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/sub", nil))
+
+		if rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("status = %d, want 301", rec.Code)
+		}
+		if rec.Body.Len() != 0 {
+			t.Errorf("HEAD body length = %d, want 0", rec.Body.Len())
+		}
+	})
+
+	t.Run("directory without index is 404", func(t *testing.T) {
+		for _, target := range []string{"/noindex", "/noindex/"} {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s = %d, want 404", target, rec.Code)
+			}
 		}
 	})
 
@@ -154,8 +189,9 @@ func TestNoCacheDisabled(t *testing.T) {
 
 func TestPackHandler(t *testing.T) {
 	dir := writeAssets(t, map[string]string{
-		"index.html": "<html>packed</html>",
-		"js/app.js":  "console.log('pack');",
+		"index.html":     "<html>packed</html>",
+		"js/app.js":      "console.log('pack');",
+		"sub/index.html": "<html>packed sub</html>",
 	})
 	var buf bytes.Buffer
 	if err := pack.Write(dir, &buf); err != nil {
@@ -185,5 +221,26 @@ func TestPackHandler(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET /missing = %d, want 404", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub?x=1", nil))
+	if rec.Code != http.StatusMovedPermanently {
+		t.Fatalf("GET /sub = %d, want 301", rec.Code)
+	}
+	if got, want := rec.Header().Get("Location"), "/sub/?x=1"; got != want {
+		t.Errorf("Location = %q, want %q", got, want)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sub/", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "<html>packed sub</html>" {
+		t.Fatalf("GET /sub/ = %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodir", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /nodir = %d, want 404", rec.Code)
 	}
 }

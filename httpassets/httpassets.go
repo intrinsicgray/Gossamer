@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -48,6 +49,13 @@ func New(fsys fs.FS, opts Options) http.Handler {
 		name := resolveName(r.URL.Path, opts.Index)
 		data, err := fs.ReadFile(fsys, name)
 		if err != nil {
+			if redirectToDirectory(w, r, fsys, opts.Index) {
+				return
+			}
+			if isDirectory(fsys, name) {
+				http.NotFound(w, r)
+				return
+			}
 			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) {
 				http.NotFound(w, r)
 				return
@@ -78,6 +86,33 @@ func resolveName(urlPath, index string) string {
 		return path.Join(cleaned, index)
 	}
 	return cleaned
+}
+
+// redirectToDirectory redirects a directory URL without a trailing slash
+// (e.g. "/sub") to its canonical "/sub/" form when the directory contains the
+// index file, preserving the query string. It reports whether it wrote a
+// redirect.
+func redirectToDirectory(w http.ResponseWriter, r *http.Request, fsys fs.FS, index string) bool {
+	if strings.HasSuffix(r.URL.Path, "/") {
+		return false
+	}
+	cleaned := path.Clean("/" + r.URL.Path)
+	if cleaned == "/" {
+		return false
+	}
+	dir := strings.TrimPrefix(cleaned, "/")
+	if _, err := fs.Stat(fsys, path.Join(dir, index)); err != nil {
+		return false
+	}
+	target := &url.URL{Path: cleaned + "/", RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, target.String(), http.StatusMovedPermanently)
+	return true
+}
+
+// isDirectory reports whether name exists and is a directory in fsys.
+func isDirectory(fsys fs.FS, name string) bool {
+	info, err := fs.Stat(fsys, name)
+	return err == nil && info.IsDir()
 }
 
 func contentType(name string) string {
