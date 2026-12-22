@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/intrinsicgray/gossamer/config"
 	"github.com/intrinsicgray/gossamer/pack"
@@ -114,62 +115,131 @@ func desktopFrom(fsys fs.FS, opts DesktopOptions) error {
 	if err != nil {
 		return err
 	}
+	exclude, err := outputExclude(opts.SrcDir, opts.OutDir)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
 		return fmt.Errorf("build: create %s: %w", opts.OutDir, err)
 	}
 
 	exePath := filepath.Join(opts.OutDir, opts.Name+target.OutputSuffix)
 	if opts.OneFile {
-		return writeOneFile(fsys, opts, exePath)
+		return writeOneFile(fsys, opts, exePath, exclude)
 	}
 
-	if err := runtime.ExtractFrom(fsys, opts.Target, exePath); err != nil {
-		return fmt.Errorf("build: %w", err)
+	if err := writeRuntimeAtomic(fsys, opts.Target, exePath); err != nil {
+		return err
 	}
 	packName := opts.PackName
 	if packName == "" {
 		packName = opts.Name + pack.Extension
 	}
-	return writePack(opts.SrcDir, filepath.Join(opts.OutDir, packName))
+	return writePack(opts.SrcDir, filepath.Join(opts.OutDir, packName), exclude)
 }
 
-func writePack(srcDir, dest string) error {
-	f, err := os.Create(dest)
+// outputExclude returns the source-relative path of outDir when it is inside
+// srcDir, so the pack writer skips output files and temporary files. It
+// rejects outDir equal to srcDir.
+func outputExclude(srcDir, outDir string) ([]string, error) {
+	srcAbs, err := filepath.Abs(srcDir)
 	if err != nil {
-		return fmt.Errorf("build: create %s: %w", dest, err)
+		return nil, fmt.Errorf("build: resolve source directory: %w", err)
 	}
-	if err := pack.Write(srcDir, f); err != nil {
-		f.Close()
-		return fmt.Errorf("build: write %s: %w", dest, err)
+	outAbs, err := filepath.Abs(outDir)
+	if err != nil {
+		return nil, fmt.Errorf("build: resolve output directory: %w", err)
 	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("build: close %s: %w", dest, err)
+	if srcInfo, srcErr := os.Stat(srcAbs); srcErr == nil {
+		if outInfo, outErr := os.Stat(outAbs); outErr == nil && os.SameFile(srcInfo, outInfo) {
+			return nil, errors.New("build: output directory must not be the source directory")
+		}
+	}
+	rel, err := filepath.Rel(srcAbs, outAbs)
+	if err != nil {
+		// Different volumes on Windows: the output is outside the source tree.
+		return nil, nil
+	}
+	if rel == "." {
+		return nil, errors.New("build: output directory must not be the source directory")
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return nil, nil
+	}
+	return []string{rel}, nil
+}
+
+// writeFileAtomic writes to a temporary file in the destination directory and
+// renames it over dest only after the write succeeds.
+func writeFileAtomic(dest string, perm os.FileMode, write func(*os.File) error) (err error) {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("build: create %s: %w", dir, err)
+	}
+	f, err := os.CreateTemp(dir, ".gossamer-*.tmp")
+	if err != nil {
+		return fmt.Errorf("build: create temporary file in %s: %w", dir, err)
+	}
+	tmp := f.Name()
+	closed := false
+	defer func() {
+		if err != nil {
+			if !closed {
+				_ = f.Close()
+			}
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err = write(f); err != nil {
+		return err
+	}
+	if err = f.Chmod(perm); err != nil {
+		return fmt.Errorf("build: chmod %s: %w", tmp, err)
+	}
+	closed = true
+	if err = f.Close(); err != nil {
+		return fmt.Errorf("build: close %s: %w", tmp, err)
+	}
+	if err = os.Rename(tmp, dest); err != nil {
+		return fmt.Errorf("build: rename %s to %s: %w", tmp, dest, err)
 	}
 	return nil
 }
 
-func writeOneFile(fsys fs.FS, opts DesktopOptions, exePath string) error {
-	data, err := runtime.ReadFrom(fsys, opts.Target)
-	if err != nil {
-		return fmt.Errorf("build: %w", err)
-	}
-	f, err := os.OpenFile(exePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return fmt.Errorf("build: create %s: %w", exePath, err)
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return fmt.Errorf("build: write %s: %w", exePath, err)
-	}
-	if err := pack.Write(opts.SrcDir, f); err != nil {
-		f.Close()
-		return fmt.Errorf("build: append pack to %s: %w", exePath, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("build: close %s: %w", exePath, err)
-	}
-	if err := os.Chmod(exePath, 0o755); err != nil {
-		return fmt.Errorf("build: chmod %s: %w", exePath, err)
-	}
-	return nil
+func writeRuntimeAtomic(fsys fs.FS, target, dest string) error {
+	return writeFileAtomic(dest, 0o755, func(f *os.File) error {
+		data, err := runtime.ReadFrom(fsys, target)
+		if err != nil {
+			return fmt.Errorf("build: %w", err)
+		}
+		if _, err := f.Write(data); err != nil {
+			return fmt.Errorf("build: write %s: %w", dest, err)
+		}
+		return nil
+	})
+}
+
+func writePack(srcDir, dest string, exclude []string) error {
+	return writeFileAtomic(dest, 0o644, func(f *os.File) error {
+		if err := pack.WriteWithOptions(srcDir, f, pack.WriteOptions{Exclude: exclude}); err != nil {
+			return fmt.Errorf("build: write %s: %w", dest, err)
+		}
+		return nil
+	})
+}
+
+func writeOneFile(fsys fs.FS, opts DesktopOptions, exePath string, exclude []string) error {
+	return writeFileAtomic(exePath, 0o755, func(f *os.File) error {
+		data, err := runtime.ReadFrom(fsys, opts.Target)
+		if err != nil {
+			return fmt.Errorf("build: %w", err)
+		}
+		if _, err := f.Write(data); err != nil {
+			return fmt.Errorf("build: write %s: %w", exePath, err)
+		}
+		if err := pack.WriteWithOptions(opts.SrcDir, f, pack.WriteOptions{Exclude: exclude}); err != nil {
+			return fmt.Errorf("build: append pack to %s: %w", exePath, err)
+		}
+		return nil
+	})
 }

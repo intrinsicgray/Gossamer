@@ -190,6 +190,99 @@ func TestDesktopOneFile(t *testing.T) {
 	}
 }
 
+func TestDesktopOutDirInsideSrcDir(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		onefile bool
+	}{
+		{name: "sidecar"},
+		{name: "onefile", onefile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := writeWebApp(t, testConfig, map[string]string{
+				"index.html": "home",
+				"js/app.js":  "console.log('inside');",
+			})
+			out := filepath.Join(src, "dist")
+			opts := DesktopOptions{
+				SrcDir:  src,
+				OutDir:  out,
+				Name:    "myapp",
+				Target:  testTarget,
+				OneFile: tc.onefile,
+			}
+
+			if err := desktopFrom(fakeRuntimeFS(), opts); err != nil {
+				t.Fatalf("first build: %v", err)
+			}
+			unpack := func() (*pack.Pack, []byte) {
+				path := filepath.Join(out, "myapp"+pack.Extension)
+				if tc.onefile {
+					path = filepath.Join(out, "myapp")
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("read output %s: %v", path, err)
+				}
+				if tc.onefile {
+					p, err := pack.OpenPack(bytes.NewReader(data))
+					if err != nil {
+						t.Fatalf("OpenPack(%s): %v", path, err)
+					}
+					return p, data
+				}
+				return openPackAt(t, path), data
+			}
+
+			first, firstBytes := unpack()
+			if got, want := len(first.Entries), 3; got != want {
+				t.Fatalf("pack entries = %d, want %d (only source files)", got, want)
+			}
+			for name, want := range map[string]string{
+				"config.json": testConfig,
+				"index.html":  "home",
+				"js/app.js":   "console.log('inside');",
+			} {
+				got, err := first.GetAsset(name)
+				if err != nil {
+					t.Errorf("GetAsset(%q): %v", name, err)
+					continue
+				}
+				if string(got) != want {
+					t.Errorf("GetAsset(%q) = %q, want %q", name, got, want)
+				}
+			}
+			if _, err := first.GetAsset("dist/myapp"); err == nil {
+				t.Error("pack contains dist/myapp, want output directory excluded")
+			}
+
+			if err := desktopFrom(fakeRuntimeFS(), opts); err != nil {
+				t.Fatalf("second build: %v", err)
+			}
+			second, secondBytes := unpack()
+			if got, want := len(second.Entries), 3; got != want {
+				t.Fatalf("second build pack entries = %d, want %d", got, want)
+			}
+			if !bytes.Equal(firstBytes, secondBytes) {
+				t.Error("second build output differs; previous output may have been packed")
+			}
+		})
+	}
+}
+
+func TestDesktopRejectsOutDirEqualToSrcDir(t *testing.T) {
+	src := writeWebApp(t, testConfig, map[string]string{"index.html": "x"})
+	err := desktopFrom(fakeRuntimeFS(), DesktopOptions{
+		SrcDir: src,
+		OutDir: src,
+		Name:   "myapp",
+		Target: testTarget,
+	})
+	if err == nil {
+		t.Fatal("desktopFrom succeeded with OutDir equal to SrcDir, want error")
+	}
+}
+
 func TestDesktopCustomPackName(t *testing.T) {
 	src := writeWebApp(t, testConfig, map[string]string{"index.html": "x"})
 	out := t.TempDir()

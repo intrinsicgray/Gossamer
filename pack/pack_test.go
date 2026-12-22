@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -382,6 +383,123 @@ func TestOpenAutoErrors(t *testing.T) {
 		}
 		if _, err := openAuto(exe, dir); err == nil {
 			t.Fatal("openAuto with ambiguous packs succeeded, want error")
+		}
+	})
+}
+
+func TestWriteWithOptionsExcludes(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"index.html":      "home",
+		"dist/output.txt": "temp output",
+		"dist2/keep.txt":  "kept",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := WriteWithOptions(dir, &buf, WriteOptions{Exclude: []string{"dist"}}); err != nil {
+		t.Fatalf("WriteWithOptions: %v", err)
+	}
+	p, err := OpenPack(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+	if got, want := len(p.Entries), 2; got != want {
+		t.Fatalf("entries = %d, want %d", got, want)
+	}
+	for _, name := range []string{"index.html", "dist2/keep.txt"} {
+		if _, err := p.GetAsset(name); err != nil {
+			t.Errorf("GetAsset(%q): %v", name, err)
+		}
+	}
+	if _, err := p.GetAsset("dist/output.txt"); err == nil {
+		t.Error("GetAsset(dist/output.txt) succeeded, want excluded")
+	}
+
+	for _, invalid := range []string{"../outside", "dist/..", "."} {
+		if err := WriteWithOptions(dir, &bytes.Buffer{}, WriteOptions{Exclude: []string{invalid}}); err == nil {
+			t.Errorf("WriteWithOptions with invalid exclude %q succeeded, want error", invalid)
+		}
+	}
+}
+
+func TestWriteRejectsSymlinks(t *testing.T) {
+	t.Run("file symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "target.txt")
+		if err := os.WriteFile(target, []byte("secret"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "link.txt")); err != nil {
+			t.Skipf("symlink not supported: %v", err)
+		}
+
+		var buf bytes.Buffer
+		err := Write(dir, &buf)
+		if err == nil {
+			t.Fatal("Write succeeded with file symlink, want error")
+		}
+		if !strings.Contains(err.Error(), "symlink") {
+			t.Errorf("error = %v, want mention of symlink", err)
+		}
+	})
+
+	t.Run("directory symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), filepath.Join(dir, "linkdir")); err != nil {
+			t.Skipf("symlink not supported: %v", err)
+		}
+
+		var buf bytes.Buffer
+		err := Write(dir, &buf)
+		if err == nil {
+			t.Fatal("Write succeeded with directory symlink, want error")
+		}
+		if !strings.Contains(err.Error(), "symlink") {
+			t.Errorf("error = %v, want mention of symlink", err)
+		}
+	})
+}
+
+func TestWriteBlobsVerifiesRegularFileAndSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "asset.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("size mismatch", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := writeBlobs(&buf, []fileEntry{{path: path, name: "asset.txt", size: 4}})
+		if err == nil {
+			t.Fatal("writeBlobs succeeded with wrong size, want error")
+		}
+		if buf.Len() != 0 {
+			t.Errorf("wrote %d bytes before rejecting size mismatch, want 0", buf.Len())
+		}
+	})
+
+	t.Run("non-regular file", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := writeBlobs(&buf, []fileEntry{{path: dir, name: "asset.txt", size: 0}})
+		if err == nil {
+			t.Fatal("writeBlobs succeeded for directory, want error")
+		}
+		if buf.Len() != 0 {
+			t.Errorf("wrote %d bytes for non-regular file, want 0", buf.Len())
 		}
 	})
 }
