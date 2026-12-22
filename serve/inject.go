@@ -121,6 +121,20 @@ func (w *injectWriter) Flush() {
 	}
 }
 
+// asciiLower returns a copy of b with ASCII uppercase letters converted to
+// lowercase. Unlike bytes.ToLower it never changes the length or the
+// non-ASCII bytes, so byte offsets in the result index the original body.
+func asciiLower(b []byte) []byte {
+	out := make([]byte, len(b))
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[i] = c
+	}
+	return out
+}
+
 // injectReloadScript inserts the reload client into full HTML documents only,
 // before </head> when present, otherwise before </body>, otherwise at the end.
 // HTML fragments (for example panels snippets) are left untouched.
@@ -128,7 +142,7 @@ func injectReloadScript(body []byte) []byte {
 	if len(body) == 0 {
 		return body
 	}
-	lower := bytes.ToLower(body)
+	lower := asciiLower(body)
 	if !bytes.Contains(lower, []byte("<html")) && !bytes.Contains(lower, []byte("<!doctype html")) {
 		return body
 	}

@@ -52,6 +52,24 @@ func TestInjectReloadScript(t *testing.T) {
 		}
 	})
 
+	t.Run("non-ASCII uppercase does not shift tag offsets", func(t *testing.T) {
+		// bytes.ToLower would shorten İ to i and misalign </head>.
+		body := []byte("<!DOCTYPE html><HTML><HEAD><TITLE>İ</TITLE></HEAD><BODY>hi</BODY></HTML>")
+		got := injectReloadScript(body)
+		if !strings.Contains(string(got), "__GOSSAMER_RELOAD__") {
+			t.Fatalf("script not injected: %s", got)
+		}
+		if !strings.HasPrefix(string(got), "<!DOCTYPE html><HTML><HEAD><TITLE>İ</TITLE>") {
+			t.Errorf("original HTML altered: %s", got)
+		}
+		if strings.Index(string(got), "__GOSSAMER_RELOAD__") > strings.Index(strings.ToLower(string(got)), "</head>") {
+			t.Errorf("script after </head>: %s", got)
+		}
+		if !strings.Contains(string(got), "</HEAD><BODY>hi</BODY></HTML>") {
+			t.Errorf("closing tags altered: %s", got)
+		}
+	})
+
 	t.Run("skips injection when content encoding set", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		rec.Header().Set("Content-Type", "text/html")

@@ -353,8 +353,8 @@ func TestOpenAutoConventionStripsExeSuffix(t *testing.T) {
 	}
 }
 
-func TestOpenAutoFallsBackToSinglePack(t *testing.T) {
-	raw := writeTestPack(t, map[string]string{"index.html": "fallback"})
+func TestOpenAutoDoesNotUseUnrelatedPack(t *testing.T) {
+	raw := writeTestPack(t, map[string]string{"index.html": "unrelated"})
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "myapp")
 	if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
@@ -364,12 +364,8 @@ func TestOpenAutoFallsBackToSinglePack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := openAuto(exe, dir)
-	if err != nil {
-		t.Fatalf("openAuto: %v", err)
-	}
-	if _, err := p.GetAsset("index.html"); err != nil {
-		t.Fatalf("GetAsset(index.html): %v", err)
+	if _, err := openAuto(exe, dir); err == nil {
+		t.Fatal("openAuto selected an unrelated pack, want error")
 	}
 }
 
@@ -408,7 +404,7 @@ func TestOpenAutoErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("ambiguous packs", func(t *testing.T) {
+	t.Run("other packs are ignored", func(t *testing.T) {
 		dir := t.TempDir()
 		exe := filepath.Join(dir, "myapp")
 		if err := os.WriteFile(exe, []byte("not-a-pack"), 0o755); err != nil {
@@ -420,7 +416,7 @@ func TestOpenAutoErrors(t *testing.T) {
 			}
 		}
 		if _, err := openAuto(exe, dir); err == nil {
-			t.Fatal("openAuto with ambiguous packs succeeded, want error")
+			t.Fatal("openAuto with other packs succeeded, want error")
 		}
 	})
 }

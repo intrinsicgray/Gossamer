@@ -186,9 +186,9 @@ examples/minimal-web/  minimal web app example
   - `pack.Open(filename)` — tries the running executable first, then the
     sidecar `filename` in the executable directory. Fully parametric.
   - `pack.OpenAuto()` — used by the launcher: tries the running executable
-    (onefile), then `<exe>.gsres` next to it (the `.exe` suffix stripped on
-    Windows), then the only `*.gsres` file in the directory; errors if there
-    are none or multiple ambiguous packs.
+    (onefile), then the sidecar `<exe>.gsres` next to it (the `.exe` suffix
+    stripped on Windows); it does not scan for arbitrary `*.gsres` files and
+    errors if neither source exists.
 - **`httpassets`** — HTTP handler for any `fs.FS`. Only `GET` and `HEAD` are
   allowed; directory-like URLs resolve to an index file (default
   `index.html`), and directory paths without a trailing slash redirect to
@@ -209,9 +209,10 @@ examples/minimal-web/  minimal web app example
   Host header guard: the bind host, loopback names, IP literals and
   `Options.AllowedHosts` are accepted; other hostnames get `403` (DNS
   rebinding protection). With `LiveReload` enabled
-  it injects a small SSE client script into HTML responses in memory and watches
-  recursive directory paths (`WatchPaths`; files are rejected), broadcasting a
-  reload after a debounce period. `Start` binds the listener (port `0` picks a
+  it injects a small SSE client script into full HTML documents in memory
+  (matching tags with an ASCII-only case fold so non-ASCII bytes are preserved)
+  and watches recursive directory paths (`WatchPaths`; files are rejected),
+  broadcasting a reload after a debounce period. `Start` binds the listener (port `0` picks a
   free port), `URL()` reports the actual address, `Reload()` broadcasts
   manually, `Wait()` blocks until exit, `Shutdown` is graceful and idempotent,
   and `Run(ctx)` starts and blocks until cancellation. It can also open the
@@ -496,7 +497,7 @@ func main() {
 
 	// Read a pack from a specific file. In a launcher, pack.Open(filename)
 	// opens the pack appended to the executable or a sidecar next to it, and
-	// pack.OpenAuto() also discovers the sidecar automatically.
+	// pack.OpenAuto() discovers the conventional <exe>.gsres sidecar.
 	pf, err := os.Open("demo.gsres")
 	if err != nil {
 		log.Fatal(err)

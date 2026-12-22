@@ -36,7 +36,7 @@ func Open(filename string) (*Pack, error) {
 	return p, nil
 }
 
-// OpenAuto opens a pack appended to the running executable or the sidecar next to it: <exe>Extension when present, otherwise the only *Extension file in the executable directory.
+// OpenAuto opens a pack appended to the running executable or the sidecar named <exe>Extension next to it.
 func OpenAuto() (*Pack, error) {
 	exePath, err := os.Executable()
 	if err != nil {
@@ -52,22 +52,11 @@ func openAuto(exePath, dir string) (*Pack, error) {
 
 	base := strings.TrimSuffix(filepath.Base(exePath), ".exe")
 	sidecar := filepath.Join(dir, base+Extension)
-	if p, err := openPackFile(sidecar); err == nil {
-		return p, nil
-	}
-
-	matches, err := filepath.Glob(filepath.Join(dir, "*"+Extension))
+	p, err := openPackFile(sidecar)
 	if err != nil {
-		return nil, fmt.Errorf("error scanning %q: %w", dir, err)
+		return nil, fmt.Errorf("no pack found: not embedded in executable and %q not accessible: %w", sidecar, err)
 	}
-	switch len(matches) {
-	case 0:
-		return nil, fmt.Errorf("no pack found: not embedded in executable, no %q sidecar, and no %s file in %q", sidecar, Extension, dir)
-	case 1:
-		return openPackFile(matches[0])
-	default:
-		return nil, fmt.Errorf("multiple %s files found in %q: %v", Extension, dir, matches)
-	}
+	return p, nil
 }
 
 func openFromExecutable(exePath string) (*Pack, error) {
