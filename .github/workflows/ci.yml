@@ -35,7 +35,7 @@ jobs:
       - name: Verify pure packages do not import cgo desktop
         run: |
           deps="$(go list -deps ./pack/... ./filesystem/... ./config/... ./httpassets/... ./serve/... ./build/... ./runtime/... ./cmd/gossamer/... ./desktop/navguard/... ./desktop/icon/ico/...)"
-          if printf '%s\n' "$deps" | grep -Eq 'github\.com/intrinsicgray/gossamer/desktop|github\.com/intrinsicgray/webview_go'; then
+          if printf '%s\n' "$deps" | grep -Eq '^github\.com/intrinsicgray/gossamer/desktop$|^github\.com/intrinsicgray/webview_go(/|$)'; then
             echo "cgo dependency leaked into pure packages"
             exit 1
           fi
