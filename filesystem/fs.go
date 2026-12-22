@@ -2,20 +2,52 @@ package filesystem
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
 // unsafeChars matches characters that are invalid or awkward in filenames on any of the supported OSes.
 var unsafeChars = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]`)
 
+// getUserDataBase returns the OS-specific base directory used for per-user
+// application data.
+func getUserDataBase(goos string) (string, error) {
+	switch goos {
+	case "linux":
+		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+			return xdg, nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot determine home dir: %w", err)
+		}
+		return filepath.Join(home, ".local", "share"), nil
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot determine home dir: %w", err)
+		}
+		return filepath.Join(home, "Library", "Application Support"), nil
+	case "windows":
+		base := os.Getenv("LOCALAPPDATA")
+		if base == "" {
+			return "", fmt.Errorf("%%LOCALAPPDATA%% not set")
+		}
+		return base, nil
+	default:
+		return "", fmt.Errorf("unsupported platform %q", goos)
+	}
+}
+
 // UserDataDir returns the OS-specific user data directory for the given author/title pair, e.g.:
 //   - macOS:   ~/Library/Application Support/<author>/<title>
 //   - Linux:   $XDG_DATA_HOME/<author>/<title>  (or ~/.local/share/...)
 //   - Windows: %LOCALAPPDATA%\<author>\<title>
 func UserDataDir(author, title string) (string, error) {
-	base, err := osUserDataBase()
+	base, err := getUserDataBase(runtime.GOOS)
 	if err != nil {
 		return "", err
 	}

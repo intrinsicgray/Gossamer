@@ -27,6 +27,12 @@ func Web(srcDir, outDir string) error {
 		return fmt.Errorf("build: source %q is not a directory", srcDir)
 	}
 
+	return copyTree(srcDir, outDir)
+}
+
+// copyTree recursively copies srcDir into destDir, recreating the directory
+// tree and preserving file modes.
+func copyTree(srcDir, destDir string) error {
 	return filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -35,7 +41,7 @@ func Web(srcDir, outDir string) error {
 		if err != nil {
 			return fmt.Errorf("build: relative path of %q: %w", path, err)
 		}
-		dest := filepath.Join(outDir, rel)
+		dest := filepath.Join(destDir, rel)
 		if d.IsDir() {
 			if err := os.MkdirAll(dest, 0o755); err != nil {
 				return fmt.Errorf("build: create %s: %w", dest, err)

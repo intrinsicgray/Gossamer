@@ -139,9 +139,5 @@ func injectReloadScript(body []byte) []byte {
 	if idx := bytes.Index(lower, []byte("</body>")); idx >= 0 {
 		return insertAt(idx)
 	}
-	out := make([]byte, 0, len(body)+len(reloadScript)+1)
-	out = append(out, body...)
-	out = append(out, '\n')
-	out = append(out, reloadScript...)
-	return out
+	return insertAt(len(body))
 }
