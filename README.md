@@ -9,30 +9,119 @@ window.
 
 ## Philosophy
 
-Gossamer is intentionally small and **frontend-agnostic**:
+Gossamer is intentionally small and **frontend-agnostic**: it never compiles,
+bundles or transforms your web assets. You bring a directory of already-built
+static files and Gossamer copies, packs and serves them.
 
-- **No frontend toolchain.** Gossamer does not compile, bundle, minify or
-  transform web assets. You bring a directory of already-built static files;
-  Gossamer copies, packs and serves them. Use whatever frontend stack you like.
-- **One self-contained resource pack.** Web assets, `config.json` and the app
-  icon are stored in a single binary pack (`.gsres`). The same pack can be a
-  sidecar file next to the executable or appended to the executable itself
-  (onefile mode), without rewriting any byte of the launcher.
-- **Pure Go library, thin cgo boundary.** Everything except the native window
-  (`desktop`) is pure Go, cross-compilable and easy to test. The cgo code is
-  isolated in a single package that wraps a native webview, so the CLI and the
-  build pipeline stay pure Go.
-- **Prebuilt desktop runtimes.** The `gossamer` CLI embeds the compiled
-  desktop launchers for each supported target, so building an app for another
-  platform is a pure-Go operation: no cross-compiler for cgo is needed on
-  the developer machine.
-- **Localhost + webview.** At runtime the launcher opens the pack, serves the
-  assets on an ephemeral `127.0.0.1` port and points a native webview at it.
-  The frontend is a normal web app; it gains a small JavaScript bridge and a
-  `window.__DESKTOP__ === true` marker when running in the desktop host.
-- **Small, explicit configuration.** A single `config.json` describes title,
-  author, version, icon, window resolution, fullscreen and an opaque `data`
-  payload passed through to the frontend unchanged.
+- **One self-contained pack.** Web assets, `config.json` and the icon live in a
+  single `.gsres` file, either as a sidecar next to the executable or appended
+  to it (onefile mode).
+- **Pure Go, thin cgo boundary.** Everything except the native window is pure
+  Go and cross-compilable; the cgo code is isolated in the `desktop` package.
+- **Prebuilt runtimes.** The CLI embeds the desktop launchers for every target,
+  so building for another platform needs no cgo cross-compiler.
+- **Localhost + webview.** At runtime the launcher serves the pack on an
+  ephemeral `127.0.0.1` port and opens a native webview on it. The frontend is a
+  normal web app with a small JavaScript bridge and `window.__DESKTOP__ === true`.
+
+## Installation
+
+### Option 1 — `go install` (Go 1.23+)
+
+```sh
+go install github.com/intrinsicgray/gossamer/cmd/gossamer@latest
+```
+
+Installs `gossamer` into `$(go env GOPATH)/bin` (or `GOBIN`); make sure that
+directory is in your `PATH`.
+
+### Option 2 — release installer
+
+Prebuilt packages are published for Linux (`linux-x64`, `linux-arm64`) and
+Windows (`windows-x64`), so Go is not required.
+
+**Linux** (installs to `~/.local/bin/gossamer`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.sh | sh
+```
+
+Set `GOSSAMER_INSTALL_DIR` to change the destination and `GOSSAMER_VERSION` to
+pin a release.
+
+**Windows** (installs to `%LOCALAPPDATA%\Programs\gossamer`):
+
+```powershell
+irm https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.ps1 | iex
+```
+
+Parameters: `.\install.ps1 -Version v0.1.0 -InstallDir C:\tools\gossamer`.
+
+## Quick start
+
+### 1. Write a minimal app
+
+Create a project directory and add `config.json` and `index.html`:
+
+```sh
+mkdir myapp && cd myapp
+```
+
+`config.json`:
+
+```json
+{
+  "title": "My App",
+  "author": "My Studio",
+  "resolution": { "width": 1280, "height": 720 }
+}
+```
+
+`index.html`:
+
+```html
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My App</title></head>
+<body>
+  <h1 id="hello">Hello</h1>
+  <script>
+    // In the desktop host, use the JavaScript bridge.
+    if (window.__DESKTOP__ === true) {
+      getConfig().then(function (cfg) {
+        document.getElementById("hello").textContent = "Hello " + cfg.title;
+      });
+    }
+  </script>
+</body>
+</html>
+```
+
+### 2. Serve it during development
+
+```sh
+gossamer serve --dir .
+```
+
+Starts a localhost server, opens the browser and enables live reload: HTML
+responses get a small SSE client injected and the page refreshes when files
+change.
+
+### 3. Build the desktop app
+
+```sh
+gossamer build --dir .
+```
+
+Produces `dist/my-app` and `dist/my-app.gsres` (sidecar). For a single-file
+executable:
+
+```sh
+gossamer build --dir . --onefile
+```
+
+Run it directly (`./dist/my-app`). Use `--target windows-x64` to build for
+another platform, or `--web` to copy only the static assets for hosting.
 
 ## Repository layout
 
@@ -176,52 +265,6 @@ are rejected.
 `title` and `author` are required; `resolution`, `version`, `icon`,
 `fullscreen` and `data` are optional.
 
-## Installation
-
-### Option 1 — `go install`
-
-If you have Go 1.23 or newer installed, install the CLI with the standard Go
-toolchain:
-
-```sh
-go install github.com/intrinsicgray/gossamer/cmd/gossamer@latest
-```
-
-The binary is installed as `gossamer` in `$(go env GOPATH)/bin` (or `GOBIN` if
-set). Make sure that directory is in your `PATH`. Release tags of the module
-include the prebuilt desktop launchers, so the installed CLI is
-self-contained. You can also pin a specific version, e.g.
-`@v0.1.0`.
-
-### Option 2 — release installer
-
-Prebuilt packages are published as GitHub Release assets for Linux
-(`linux-x64`, `linux-arm64`) and Windows (`windows-x64`), so you do not need Go
-to install the CLI.
-
-**Linux** (installs to `~/.local/bin/gossamer` by default):
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.sh | sh
-```
-
-Set `GOSSAMER_INSTALL_DIR` to change the destination (e.g.
-`GOSSAMER_INSTALL_DIR=/usr/local/bin`, with the required permissions) and
-`GOSSAMER_VERSION` to install a specific release tag. Make sure the install
-directory is in your `PATH`; the script prints a reminder if it is not. On
-macOS (or other unsupported OS/architectures) the script points you to
-`go install`.
-
-**Windows** (PowerShell; installs to `%LOCALAPPDATA%\Programs\gossamer\gossamer.exe`
-and adds it to your user `PATH`):
-
-```powershell
-irm https://raw.githubusercontent.com/intrinsicgray/gossamer/main/install.ps1 | iex
-```
-
-You can also run the script with parameters:
-`.\install.ps1 -Version v0.1.0 -InstallDir C:\tools\gossamer`.
-
 ## Building from source
 
 To work on Gossamer itself or compile from a checkout, you need a C toolchain
@@ -295,23 +338,9 @@ with the `gossamer-runtime-*` and `gossamer-*` assets. CI
 formatting, vets and tests the pure packages, verifies that they never import
 `desktop`/`webview_go`, and builds natively on Linux and Windows.
 
-## Using the CLI
+## CLI reference
 
-### Development server
-
-From the repository root:
-
-```sh
-go run ./cmd/gossamer serve --dir examples/minimal-web
-```
-
-The browser opens automatically. Useful flags:
-
-```sh
-gossamer serve --dir ./web --host 127.0.0.1 --port 8080
-gossamer serve --dir ./web --no-browser-open
-gossamer serve --dir ./web --no-reload --verbose
-```
+### `gossamer serve`
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -322,36 +351,7 @@ gossamer serve --dir ./web --no-reload --verbose
 | `--no-reload` | `false` | disable live reload (enabled by default) |
 | `--verbose` | `false` | enable watcher logging |
 
-### Building applications
-
-Build a desktop app for the current platform as a sidecar distribution:
-
-```sh
-gossamer build --dir ./web --out ./dist
-```
-
-This produces (on Linux) `dist/<name>` and `dist/<name>.gsres`, where `<name>`
-comes from `--name` or is derived from `config.json`'s `title` (lowercased,
-spaces replaced with `-`, unsafe characters replaced with `_`).
-
-Build a single-file executable:
-
-```sh
-gossamer build --dir ./web --out ./dist --onefile --name myapp
-```
-
-Build for another target (uses the embedded launcher):
-
-```sh
-gossamer build --dir ./web --out ./dist --target windows-x64 --onefile
-```
-
-Copy only the static web assets for hosting:
-
-```sh
-gossamer build --dir ./web --out ./dist --web
-# -> dist/web/...
-```
+### `gossamer build`
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -362,16 +362,9 @@ gossamer build --dir ./web --out ./dist --web
 | `--onefile` | `false` | append the pack to the executable instead of a sidecar |
 | `--web` | `false` | only copy web assets into `<out>/web` |
 
-Run a built sidecar app:
-
-```sh
-./dist/myapp
-```
-
-Place the executable and its `.gsres` pack in the same directory. For onefile
-builds the executable is self-contained. The launcher accepts `--debug` to open
-webview developer tools, and `gossamer --help` / `gossamer <command> --help`
-print full usage and flag documentation.
+`--name` defaults to `config.json`'s `title` lowercased, spaces replaced with
+`-` and unsafe characters with `_`. Built launchers accept `--debug` to open
+webview developer tools; `gossamer --help` prints full usage.
 
 ## Using Gossamer as a Go library
 
