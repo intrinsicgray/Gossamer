@@ -378,11 +378,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o gossamer.exe ./cmd/gossamer
 | `linux-arm64` | `linux/arm64` | `gossamer-runtime-linux-arm64` |
 | `windows-x64` | `windows/amd64` | `gossamer-runtime-windows-x64.exe` |
 
-The release workflow (`.github/workflows/release.yml`) runs on version tags
-(`v*`). It builds the three launchers (the Windows one with `-H=windowsgui`),
-downloads them into `runtime/embedded/`, compiles the CLI with the launchers
-embedded, generates a `SHA256SUMS` file, and publishes a GitHub Release with
-the `gossamer-runtime-*`, `gossamer-*` and `SHA256SUMS` assets. CI
+The release workflow (`.github/workflows/release.yml`) runs on pushes to
+`main` and on version tags (`v*`). On every push to `main` it builds the three
+launchers (the Windows one with `-H=windowsgui`), commits them back to
+`runtime/embedded/` when they change, compiles the CLI with the launchers
+embedded, generates a `SHA256SUMS` file and uploads the `gossamer-release`
+artifact. On version tags it additionally publishes a GitHub Release with the
+`gossamer-runtime-*`, `gossamer-*` and `SHA256SUMS` assets. CI
 (`.github/workflows/ci.yml`) runs on pushes to `main`, pull requests and version
 tags: it checks formatting, vets and tests the pure packages (including
 `desktop/navguard` and `desktop/icon/ico`), verifies that they never import

@@ -1,7 +1,7 @@
 # Embedded runtime binaries
 
-CI places the compiled `gossamer-runtime` binaries for each supported target
-in this directory at release time:
+The release workflow compiles the `gossamer-runtime` binaries for each
+supported target and commits them to this directory on every push to `main`:
 
 - `gossamer-runtime-linux-x64`
 - `gossamer-runtime-linux-arm64`
