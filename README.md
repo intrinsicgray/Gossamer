@@ -88,9 +88,10 @@ mkdir myapp && cd myapp
   <script>
     // In the desktop host, use the JavaScript bridge.
     if (window.__DESKTOP__ === true) {
-      getConfig().then(function (cfg) {
+      (async function () {
+        const cfg = await window.getConfig();
         document.getElementById("hello").textContent = "Hello " + cfg.title;
-      });
+      })();
     }
   </script>
 </body>
@@ -143,8 +144,8 @@ examples/minimal-web/  minimal web app example
 
 - **`config`** — parses and validates `config.json`. Missing or zero resolution
   defaults to `1280x720`, a missing `data` defaults to `{}`. It keeps the
-  original JSON bytes and exposes them via `RawJSON()`, so `getConfig()` in the
-  frontend receives the file as written, including unknown fields. `MarshalJSON`
+  original JSON bytes and exposes them via `RawJSON()`, so `window.getConfig()`
+  in the frontend receives the file as written, including unknown fields. `MarshalJSON`
   also preserves the raw bytes when available.
 - **`filesystem`** — resolves the per-user application directory:
 
@@ -225,23 +226,31 @@ examples/minimal-web/  minimal web app example
 
 ### Desktop JavaScript bridge
 
-When running under the desktop host the frontend can call these Go bindings
-(via the webview's promise-based bridge):
+When running under the desktop host, the Go bindings are exposed as
+asynchronous functions on `window`: each returns a `Promise`, so use `await`
+(or `.then(...)`). The promise resolves to the value described below, or
+rejects with the error.
+
+```js
+const cfg = await window.getConfig();
+```
 
 | Binding | Description |
 |---|---|
-| `getConfig()` | Returns the raw `config.json` JSON, including `data`. |
-| `getTitle()` / `setTitle(title)` | Read/write the window title. |
-| `getFullscreen()` / `setFullscreen(bool)` / `toggleFullscreen()` | Manage fullscreen. |
-| `setKey(key, value)` / `getKey(key)` | Persist key/value strings in the app data directory (`getKey` returns `null` when absent). |
-| `readFile(relPath)` | Read a UTF-8 text file inside the sandbox directory. |
-| `writeFile(relPath, content)` | Write a UTF-8 text file inside the sandbox directory, creating parent directories. |
-| `listFiles(relDir)` | List entry names in a sandbox subdirectory. |
-| `setIcon(relPath)` | Replace the window icon with an image from the resource pack. |
-| `quit()` | Close the application. |
+| `window.getConfig()` | Resolves to the raw `config.json` JSON, including `data`. |
+| `window.getTitle()` / `window.setTitle(title)` | Read/write the window title. |
+| `window.getFullscreen()` / `window.setFullscreen(bool)` / `window.toggleFullscreen()` | Manage fullscreen. |
+| `window.setKey(key, value)` / `window.getKey(key)` | Persist key/value strings in the app data directory (`getKey` resolves to `null` when absent). |
+| `window.readFile(relPath)` | Read a UTF-8 text file inside the sandbox directory. |
+| `window.writeFile(relPath, content)` | Write a UTF-8 text file inside the sandbox directory, creating parent directories. |
+| `window.listFiles(relDir)` | List entry names in a sandbox subdirectory. |
+| `window.setIcon(relPath)` | Replace the window icon with an image from the resource pack. |
+| `window.quit()` | Close the application. |
 
-All file access goes through `filesystem.SafePath`; paths escaping the sandbox
-are rejected.
+Since the bindings are properties of `window`, the bare name (e.g.
+`getConfig()`) also resolves to the same function, but `window.<name>()` is
+clearer. All file access goes through `filesystem.SafePath`; paths escaping the
+sandbox are rejected.
 
 ### Example `config.json`
 
