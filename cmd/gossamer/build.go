@@ -22,16 +22,13 @@ func newBuildCmd() *cobra.Command {
 		name    string
 		target  string
 		onefile bool
-		webOnly bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "build",
 		Short: "Package a web directory for distribution",
-		Long: "Copy the compiled web assets for static hosting (--web), or package\n" +
-			"them with the Gossamer desktop runtime as a sidecar or onefile executable.",
-		Example: `  gossamer build --web
-  gossamer build --target linux-x64
+		Long:  "Package the compiled web assets with the Gossamer desktop runtime as a\nsidecar or onefile executable.",
+		Example: `  gossamer build --target linux-x64
   gossamer build --target windows-x64 --onefile --name myapp`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			info, err := os.Stat(dir)
@@ -40,15 +37,6 @@ func newBuildCmd() *cobra.Command {
 			}
 			if !info.IsDir() {
 				return fmt.Errorf("build: %q is not a directory", dir)
-			}
-
-			if webOnly {
-				webOut := filepath.Join(out, "web")
-				if err := build.Web(dir, webOut); err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "Web assets copied to %s\n", webOut)
-				return nil
 			}
 
 			cfg, err := config.Load(filepath.Join(dir, config.FileName))
@@ -96,7 +84,6 @@ func newBuildCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "output executable base name (defaults to a name derived from config.json title)")
 	cmd.Flags().StringVar(&target, "target", "", "runtime target: linux-x64, linux-arm64, windows-x64 (defaults to current platform)")
 	cmd.Flags().BoolVar(&onefile, "onefile", false, "append the resource pack to the executable instead of a sidecar file")
-	cmd.Flags().BoolVar(&webOnly, "web", false, "only copy the web assets to <out>/web")
 	return cmd
 }
 

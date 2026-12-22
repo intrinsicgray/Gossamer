@@ -70,29 +70,6 @@ func TestUnknownFlag(t *testing.T) {
 	}
 }
 
-func TestBuildWeb(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>hi</h1>"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := t.TempDir()
-
-	stdout, _, err := runCLI(t, "build", "--web", "--dir", dir, "--out", out)
-	if err != nil {
-		t.Fatalf("build --web: %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(out, "web", "index.html"))
-	if err != nil {
-		t.Fatalf("read copied index.html: %v", err)
-	}
-	if string(got) != "<h1>hi</h1>" {
-		t.Errorf("index.html = %q", got)
-	}
-	if !strings.Contains(stdout, "web") {
-		t.Errorf("stdout = %q, want mention of output dir", stdout)
-	}
-}
-
 func TestBuildErrors(t *testing.T) {
 	t.Run("missing dir", func(t *testing.T) {
 		if _, _, err := runCLI(t, "build", "--dir", filepath.Join(t.TempDir(), "nope")); err == nil {

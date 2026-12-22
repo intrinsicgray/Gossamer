@@ -122,7 +122,7 @@ gossamer build --dir . --onefile
 ```
 
 Run it directly (`./dist/my-app`). Use `--target windows-x64` to build for
-another platform, or `--web` to copy only the static assets for hosting.
+another platform.
 
 ## Repository layout
 
@@ -364,12 +364,11 @@ formatting, vets and tests the pure packages, verifies that they never import
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--dir` | `.` | web directory (must contain `config.json` for desktop builds) |
+| `--dir` | `.` | web directory (must contain `config.json`) |
 | `--out` | `dist` | output directory |
 | `--name` | derived from `title` | output executable base name |
 | `--target` | current platform | `linux-x64`, `linux-arm64`, `windows-x64` |
 | `--onefile` | `false` | append the pack to the executable instead of a sidecar |
-| `--web` | `false` | only copy web assets into `<out>/web` |
 
 `--name` defaults to `config.json`'s `title` lowercased, spaces replaced with
 `-` and unsafe characters with `_`. Built launchers accept `--debug` to open
