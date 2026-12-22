@@ -18,6 +18,7 @@ func newServeCmd() *cobra.Command {
 	var (
 		dir           string
 		host          string
+		allowedHosts  []string
 		port          int
 		noBrowserOpen bool
 		noReload      bool
@@ -41,11 +42,12 @@ func newServeCmd() *cobra.Command {
 			}
 
 			opts := serve.Options{
-				Host:        host,
-				Port:        port,
-				OpenBrowser: !noBrowserOpen,
-				LiveReload:  !noReload,
-				WatchPaths:  []string{dir},
+				Host:         host,
+				AllowedHosts: allowedHosts,
+				Port:         port,
+				OpenBrowser:  !noBrowserOpen,
+				LiveReload:   !noReload,
+				WatchPaths:   []string{dir},
 			}
 			if verbose {
 				opts.Logf = func(format string, args ...any) {
@@ -83,6 +85,7 @@ func newServeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&dir, "dir", ".", "web directory to serve")
 	cmd.Flags().StringVar(&host, "host", "127.0.0.1", "bind address")
+	cmd.Flags().StringSliceVar(&allowedHosts, "allowed-host", nil, "additional hostname accepted in the Host header (repeatable)")
 	cmd.Flags().IntVar(&port, "port", 0, "bind port (0 picks a free port)")
 	cmd.Flags().BoolVar(&noBrowserOpen, "no-browser-open", false, "do not open the browser automatically")
 	cmd.Flags().BoolVar(&noReload, "no-reload", false, "disable live reload")

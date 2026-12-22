@@ -17,6 +17,11 @@ import (
 type Options struct {
 	// Host is the bind address (default "127.0.0.1").
 	Host string
+	// AllowedHosts lists additional hostnames accepted in the Host header, in
+	// addition to the bind host and loopback names (localhost, 127.0.0.1, ::1).
+	// IP literals are always accepted. Other hostnames are rejected with 403
+	// to prevent DNS rebinding.
+	AllowedHosts []string
 	// Port is the bind port; 0 lets the OS choose a free port.
 	Port int
 	// OpenBrowser opens the default browser at the server URL after start.
@@ -73,18 +78,18 @@ func New(handler http.Handler, opts Options) *Server {
 		cancel: cancel,
 	}
 
+	inner := handler
 	if opts.LiveReload {
 		s.broker = newSSEBroker()
-		s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == SSEPath {
 				s.handleSSE(w, r)
 				return
 			}
 			serveWithInjection(w, r, handler)
 		})
-	} else {
-		s.handler = handler
 	}
+	s.handler = validateHost(inner, opts.Host, opts.AllowedHosts)
 
 	return s
 }

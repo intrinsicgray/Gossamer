@@ -295,6 +295,12 @@ func TestHTTPAssetsHandler(t *testing.T) {
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != srv.URL() {
+		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, srv.URL())
+	}
+	if got := resp.Header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", got)
+	}
 
 	resp, body = getBody(t, srv.URL()+"/js/app.js")
 	if resp.StatusCode != http.StatusOK || body != `console.log("static");` {
@@ -302,6 +308,81 @@ func TestHTTPAssetsHandler(t *testing.T) {
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 		t.Errorf("Content-Type = %q, want text/javascript", ct)
+	}
+}
+
+func TestHostGuard(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok")
+	})
+	srv := startTestServer(t, handler, Options{})
+
+	status := func(host string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host != "" {
+			req.Host = host
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET with Host %q: %v", host, err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	for _, host := range []string{
+		"",
+		"127.0.0.1:4321",
+		"localhost",
+		"localhost:4321",
+		"LOCALHOST.",
+		"[::1]:4321",
+		"[::1]",
+		"192.168.1.10:8080",
+	} {
+		if got := status(host); got != http.StatusOK {
+			t.Errorf("Host %q status = %d, want 200", host, got)
+		}
+	}
+	for _, host := range []string{"evil.example", "evil.example:4321"} {
+		if got := status(host); got != http.StatusForbidden {
+			t.Errorf("Host %q status = %d, want 403", host, got)
+		}
+	}
+}
+
+func TestHostGuardAllowedHosts(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok")
+	})
+	srv := startTestServer(t, handler, Options{AllowedHosts: []string{"myapp.local", "Ignored:8080"}})
+
+	status := func(host string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET with Host %q: %v", host, err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	for _, host := range []string{"myapp.local:9999", "IGNORED:1", "MyApp.Local."} {
+		if got := status(host); got != http.StatusOK {
+			t.Errorf("Host %q status = %d, want 200", host, got)
+		}
+	}
+	if got := status("other.local"); got != http.StatusForbidden {
+		t.Errorf("Host %q status = %d, want 403", "other.local", got)
 	}
 }
 

@@ -15,12 +15,33 @@ import (
 
 const DefaultIndex = "index.html"
 
+// CORS policy values for Options.CORS.
+const (
+	// CORSOwnOrigin is the default: Access-Control-Allow-Origin is set to the
+	// server's own origin derived from the request Host, so only pages served
+	// by this server can read assets cross-origin.
+	CORSOwnOrigin = ""
+	// CORSDisabled omits the Access-Control-Allow-Origin header.
+	CORSDisabled = "none"
+	// CORSAny allows every origin.
+	CORSAny = "*"
+)
+
 // Options configures the asset handler.
 type Options struct {
 	// Index is the index file used for directory URLs (default "index.html").
 	Index string
 	// NoCache disables client caching with Cache-Control: no-store.
 	NoCache bool
+	// CORS controls the Access-Control-Allow-Origin header. The zero value
+	// (CORSOwnOrigin) reflects the request's own origin (http://<Host>); set a
+	// concrete origin (e.g. "https://example.com"), CORSAny or CORSDisabled to
+	// override it.
+	CORS string
+	// CrossOriginResourcePolicy sets the Cross-Origin-Resource-Policy header.
+	// Empty defaults to "same-origin"; set "cross-origin" to allow embedding
+	// assets from other origins.
+	CrossOriginResourcePolicy string
 }
 
 // New returns an http.Handler that serves assets from fsys.
@@ -34,8 +55,20 @@ func New(fsys fs.FS, opts Options) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
-		header.Set("Access-Control-Allow-Origin", "*")
-		header.Set("Cross-Origin-Resource-Policy", "cross-origin")
+		switch opts.CORS {
+		case CORSOwnOrigin:
+			if r.Host != "" {
+				header.Set("Access-Control-Allow-Origin", "http://"+r.Host)
+			}
+		case CORSDisabled:
+		default:
+			header.Set("Access-Control-Allow-Origin", opts.CORS)
+		}
+		corp := opts.CrossOriginResourcePolicy
+		if corp == "" {
+			corp = "same-origin"
+		}
+		header.Set("Cross-Origin-Resource-Policy", corp)
 		if opts.NoCache {
 			header.Set("Cache-Control", "no-store")
 		}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/intrinsicgray/gossamer/pack"
 )
@@ -39,8 +40,9 @@ func TestDirHandler(t *testing.T) {
 	handler := Dir(dir, Options{NoCache: true})
 
 	t.Run("root serves index", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		handler.ServeHTTP(rec, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
@@ -54,11 +56,11 @@ func TestDirHandler(t *testing.T) {
 		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Errorf("Cache-Control = %q, want no-store", got)
 		}
-		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-			t.Errorf("Access-Control-Allow-Origin = %q, want *", got)
+		if got, want := rec.Header().Get("Access-Control-Allow-Origin"), "http://"+req.Host; got != want {
+			t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, want)
 		}
-		if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "cross-origin" {
-			t.Errorf("Cross-Origin-Resource-Policy = %q, want cross-origin", got)
+		if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+			t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", got)
 		}
 	})
 
@@ -176,6 +178,78 @@ func TestDirHandler(t *testing.T) {
 			t.Errorf("Allow = %q, want GET, HEAD", got)
 		}
 	})
+}
+
+func TestCORSOptions(t *testing.T) {
+	fsys := fstest.MapFS{"index.html": {Data: []byte("hi")}}
+	tests := []struct {
+		name       string
+		opts       Options
+		host       string
+		wantOrigin string
+		wantCORP   string
+	}{
+		{
+			name:       "default reflects own origin",
+			host:       "127.0.0.1:4321",
+			wantOrigin: "http://127.0.0.1:4321",
+			wantCORP:   "same-origin",
+		},
+		{
+			name:       "custom origin",
+			opts:       Options{CORS: "https://example.com"},
+			host:       "127.0.0.1:4321",
+			wantOrigin: "https://example.com",
+			wantCORP:   "same-origin",
+		},
+		{
+			name:       "any origin",
+			opts:       Options{CORS: CORSAny},
+			host:       "127.0.0.1:4321",
+			wantOrigin: "*",
+			wantCORP:   "same-origin",
+		},
+		{
+			name:       "disabled",
+			opts:       Options{CORS: CORSDisabled},
+			host:       "127.0.0.1:4321",
+			wantOrigin: "",
+			wantCORP:   "same-origin",
+		},
+		{
+			name:       "custom cross-origin resource policy",
+			opts:       Options{CrossOriginResourcePolicy: "cross-origin"},
+			host:       "127.0.0.1:4321",
+			wantOrigin: "http://127.0.0.1:4321",
+			wantCORP:   "cross-origin",
+		},
+		{
+			name:       "custom resource policy value",
+			opts:       Options{CrossOriginResourcePolicy: "same-site"},
+			host:       "127.0.0.1:4321",
+			wantOrigin: "http://127.0.0.1:4321",
+			wantCORP:   "same-site",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := New(fsys, tc.opts)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Host = tc.host
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tc.wantOrigin {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, tc.wantOrigin)
+			}
+			if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != tc.wantCORP {
+				t.Errorf("Cross-Origin-Resource-Policy = %q, want %q", got, tc.wantCORP)
+			}
+		})
+	}
 }
 
 func TestNoCacheDisabled(t *testing.T) {

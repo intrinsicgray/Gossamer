@@ -185,12 +185,21 @@ examples/minimal-web/  minimal web app example
     are none or multiple ambiguous packs.
 - **`httpassets`** — HTTP handler for any `fs.FS`. Only `GET` and `HEAD` are
   allowed; directory-like URLs resolve to an index file (default
-  `index.html`). It sets CORS headers, deterministic web MIME types (with
-  `mime.TypeByExtension` fallback) and optional `Cache-Control: no-store`
-  (`Options.NoCache`). `httpassets.Dir(root, opts)` is a shortcut around
-  `os.DirFS(root)`.
+  `index.html`), and directory paths without a trailing slash redirect to
+  `/path/` (301, query string preserved). By default
+  `Access-Control-Allow-Origin` is set to the server's own origin
+  (`http://<Host>`) and `Cross-Origin-Resource-Policy` to `same-origin`;
+  `Options.CORS` accepts a custom origin, `*` (`CORSAny`) or `none`
+  (`CORSDisabled`), and `Options.CrossOriginResourcePolicy` overrides the
+  resource policy (e.g. `cross-origin`). It also sets deterministic web MIME
+  types (with `mime.TypeByExtension` fallback) and optional
+  `Cache-Control: no-store` (`Options.NoCache`). `httpassets.Dir(root, opts)`
+  is a shortcut around `os.DirFS(root)`.
 - **`serve`** — development/embedded HTTP server. `serve.New(handler, opts)`
-  accepts any handler (typically from `httpassets`). With `LiveReload` enabled
+  accepts any handler (typically from `httpassets`). Requests pass through a
+  Host header guard: the bind host, loopback names, IP literals and
+  `Options.AllowedHosts` are accepted; other hostnames get `403` (DNS
+  rebinding protection). With `LiveReload` enabled
   it injects a small SSE client script into HTML responses in memory and watches
   recursive directory paths (`WatchPaths`; files are rejected), broadcasting a
   reload after a debounce period. `Start` binds the listener (port `0` picks a
@@ -358,6 +367,7 @@ formatting, vets and tests the pure packages, verifies that they never import
 |---|---|---|
 | `--dir` | `.` | web directory to serve |
 | `--host` | `127.0.0.1` | bind address |
+| `--allowed-host` | — | additional hostname accepted in the `Host` header (repeatable) |
 | `--port` | `0` | bind port (`0` picks a free port) |
 | `--no-browser-open` | `false` | do not open the default browser |
 | `--no-reload` | `false` | disable live reload (enabled by default) |
