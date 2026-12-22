@@ -66,7 +66,7 @@ func registerBinds(w webview.WebView, opts Options, configJSON json.RawMessage, 
 
 		{"setKey", func(key, value string) error {
 			path := filepath.Join(sandboxDir, filesystem.KeyFilename(cfg.Title, key))
-			return os.WriteFile(path, []byte(value), 0o644)
+			return filesystem.WriteFileAtomic(path, []byte(value), 0o600)
 		}},
 		{"getKey", func(key string) (any, error) {
 			path := filepath.Join(sandboxDir, filesystem.KeyFilename(cfg.Title, key))
@@ -99,7 +99,11 @@ func registerBinds(w webview.WebView, opts Options, configJSON json.RawMessage, 
 			if err := os.MkdirAll(filepath.Dir(safe), 0o755); err != nil {
 				return err
 			}
-			return os.WriteFile(safe, []byte(content), 0o644)
+			perm := os.FileMode(0o644)
+			if info, err := os.Stat(safe); err == nil {
+				perm = info.Mode().Perm()
+			}
+			return filesystem.WriteFileAtomic(safe, []byte(content), perm)
 		}},
 		{"listFiles", func(relDir string) ([]string, error) {
 			safe, err := filesystem.SafePath(sandboxDir, relDir)

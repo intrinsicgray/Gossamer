@@ -156,8 +156,11 @@ examples/minimal-web/  minimal web app example
   | Windows | `%LOCALAPPDATA%\<author>\<title>` |
 
   `SafeName` sanitizes path-unsafe characters, `SafePath` prevents path
-  traversal outside a sandbox directory, and `KeyFilename` derives the storage
-  file name for key/value bindings (`<title>.<key>.dat`).
+  traversal outside a sandbox directory (including through symlinks that point
+  outside it), and `KeyFilename` derives the storage file name for key/value
+  bindings (`<title>.<hash>.dat`, where the hash covers the exact title/key
+  pair, so distinct keys never collide). `WriteFileAtomic` writes files
+  atomically; key files use `0600` permissions.
 - **`pack`** — implements the `.gsres` resource pack. Layout (little-endian):
 
   ```
