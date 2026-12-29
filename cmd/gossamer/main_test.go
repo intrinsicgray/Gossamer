@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +59,51 @@ func TestHelp(t *testing.T) {
 	}
 	if strings.Contains(out, "--open") {
 		t.Errorf("serve --help should not expose --open:\n%s", out)
+	}
+}
+
+func TestServeHandlerRespectsIgnoreFile(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		".gossamerignore": "secret.txt\nprivate/\n",
+		"index.html":      "index",
+		"secret.txt":      "secret",
+		"private/a.txt":   "a",
+	}
+	for name, content := range files {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	handler, err := newServeHandler(dir)
+	if err != nil {
+		t.Fatalf("newServeHandler: %v", err)
+	}
+
+	tests := []struct {
+		path string
+		want int
+	}{
+		{"/index.html", http.StatusOK},
+		{"/", http.StatusOK},
+		{"/secret.txt", http.StatusNotFound},
+		{"/private/a.txt", http.StatusNotFound},
+		{"/private/", http.StatusNotFound},
+		{"/.gossamerignore", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+		req.Host = "127.0.0.1"
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tt.want {
+			t.Errorf("GET %s = %d, want %d", tt.path, rec.Code, tt.want)
+		}
 	}
 }
 

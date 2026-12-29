@@ -84,6 +84,41 @@ func TestWebCopiesTree(t *testing.T) {
 	}
 }
 
+func TestWebRespectsIgnoreFile(t *testing.T) {
+	src := writeWebApp(t, testConfig, map[string]string{
+		".gossamerignore": "secret.txt\nprivate/\ndir/*\n!dir/keep.txt\n",
+		"index.html":      "home",
+		"secret.txt":      "secret",
+		"private/a.txt":   "a",
+		"dir/drop.log":    "drop",
+		"dir/keep.txt":    "keep",
+	})
+	out := t.TempDir()
+	if err := Web(src, out); err != nil {
+		t.Fatalf("Web: %v", err)
+	}
+
+	for name, want := range map[string]string{
+		"config.json":  testConfig,
+		"index.html":   "home",
+		"dir/keep.txt": "keep",
+	} {
+		got, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(name)))
+		if err != nil {
+			t.Errorf("read %q: %v", name, err)
+			continue
+		}
+		if string(got) != want {
+			t.Errorf("%q = %q, want %q", name, got, want)
+		}
+	}
+	for _, name := range []string{".gossamerignore", "secret.txt", "private", "private/a.txt", "dir/drop.log"} {
+		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(name))); err == nil {
+			t.Errorf("%q was copied, want excluded", name)
+		}
+	}
+}
+
 func TestWebErrors(t *testing.T) {
 	if err := Web("", t.TempDir()); err == nil {
 		t.Error("Web with empty source succeeded, want error")
@@ -267,6 +302,86 @@ func TestDesktopOutDirInsideSrcDir(t *testing.T) {
 				t.Error("second build output differs; previous output may have been packed")
 			}
 		})
+	}
+}
+
+func TestDesktopRespectsIgnoreFile(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		onefile bool
+	}{
+		{name: "sidecar"},
+		{name: "onefile", onefile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := writeWebApp(t, testConfig, map[string]string{
+				".gossamerignore": "secret.txt\nprivate/\ndir/*\n!dir/keep.txt\n",
+				"index.html":      "home",
+				"secret.txt":      "secret",
+				"private/a.txt":   "a",
+				"dir/drop.log":    "drop",
+				"dir/keep.txt":    "keep",
+			})
+			out := t.TempDir()
+			err := desktopFrom(fakeRuntimeFS(), DesktopOptions{
+				SrcDir:  src,
+				OutDir:  out,
+				Name:    "myapp",
+				Target:  testTarget,
+				OneFile: tc.onefile,
+			})
+			if err != nil {
+				t.Fatalf("desktopFrom: %v", err)
+			}
+
+			path := filepath.Join(out, "myapp"+pack.Extension)
+			if tc.onefile {
+				path = filepath.Join(out, "myapp")
+			}
+			p := openPackAt(t, path)
+			if got, want := len(p.Entries), 3; got != want {
+				t.Fatalf("pack entries = %d, want %d", got, want)
+			}
+			for name, want := range map[string]string{
+				"config.json":  testConfig,
+				"index.html":   "home",
+				"dir/keep.txt": "keep",
+			} {
+				got, err := p.GetAsset(name)
+				if err != nil {
+					t.Errorf("GetAsset(%q): %v", name, err)
+					continue
+				}
+				if string(got) != want {
+					t.Errorf("GetAsset(%q) = %q, want %q", name, got, want)
+				}
+			}
+			for _, name := range []string{".gossamerignore", "secret.txt", "private/a.txt", "dir/drop.log"} {
+				if _, err := p.GetAsset(name); err == nil {
+					t.Errorf("GetAsset(%q) succeeded, want excluded", name)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildIgnoreLoadError(t *testing.T) {
+	src := writeWebApp(t, testConfig, map[string]string{"index.html": "home"})
+	if err := os.Mkdir(filepath.Join(src, ".gossamerignore"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Web(src, t.TempDir()); err == nil {
+		t.Error("Web succeeded with unreadable .gossamerignore, want error")
+	}
+	err := desktopFrom(fakeRuntimeFS(), DesktopOptions{
+		SrcDir: src,
+		OutDir: t.TempDir(),
+		Name:   "myapp",
+		Target: testTarget,
+	})
+	if err == nil {
+		t.Error("desktopFrom succeeded with unreadable .gossamerignore, want error")
 	}
 }
 

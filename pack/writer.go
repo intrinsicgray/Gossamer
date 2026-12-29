@@ -27,6 +27,11 @@ type WriteOptions struct {
 	// excludes itself and everything beneath it. Both OS separators and "/"
 	// are accepted.
 	Exclude []string
+	// ExcludeFunc, when non-nil, is called for every discovered path with its
+	// slash-separated path relative to the packaged directory and whether it
+	// is a directory. Returning true omits the path; excluded directories are
+	// not descended into.
+	ExcludeFunc func(rel string, isDir bool) bool
 }
 
 // Write packages every regular file under dir into w. Symbolic links and other
@@ -43,7 +48,7 @@ func WriteWithOptions(dir string, w io.Writer, opts WriteOptions) error {
 	if err != nil {
 		return err
 	}
-	entries, err := collectFiles(dir, excludes)
+	entries, err := collectFiles(dir, excludes, opts.ExcludeFunc)
 	if err != nil {
 		return fmt.Errorf("collecting files: %w", err)
 	}
@@ -96,7 +101,7 @@ func isExcluded(rel string, excludes []string) bool {
 	return false
 }
 
-func collectFiles(dir string, excludes []string) ([]fileEntry, error) {
+func collectFiles(dir string, excludes []string, excludeFunc func(string, bool) bool) ([]fileEntry, error) {
 	var entries []fileEntry
 
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -108,11 +113,17 @@ func collectFiles(dir string, excludes []string) ([]fileEntry, error) {
 			return fmt.Errorf("relative path of %q: %w", path, err)
 		}
 		relSlash := filepath.ToSlash(rel)
-		if rel != "." && isExcluded(relSlash, excludes) {
-			if d.IsDir() {
-				return fs.SkipDir
+		if rel != "." {
+			excluded := isExcluded(relSlash, excludes)
+			if !excluded && excludeFunc != nil {
+				excluded = excludeFunc(relSlash, d.IsDir())
 			}
-			return nil
+			if excluded {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
 		}
 		if d.IsDir() {
 			return nil

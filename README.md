@@ -132,6 +132,7 @@ another platform.
 ```
 config/        config.json parsing, validation and raw JSON preservation
 filesystem/    per-OS user data directories, path sandboxing, safe filenames
+ignore/        .gossamerignore parsing and path filtering
 pack/          .gsres resource pack format: writer, reader, fs.FS adapter
 httpassets/    http.Handler serving an fs.FS (or a directory) with MIME types
 serve/         development HTTP server: watcher, SSE live reload, browser open
@@ -164,6 +165,11 @@ examples/minimal-web/  minimal web app example
   bindings (`<title>.<hash>.dat`, where the hash covers the exact title/key
   pair, so distinct keys never collide). `WriteFileAtomic` writes files
   atomically; key files use `0600` permissions.
+- **`ignore`** — parses the project-root `.gossamerignore` file
+  (`Load`, `Parse`) and reports excluded paths via
+  `(*Matcher).Excluded(rel, isDir)`. `FilterFS` wraps an `fs.FS` hiding
+  excluded files, directories and directory entries. A missing ignore file
+  yields an empty matcher; `.gossamerignore` itself is always excluded.
 - **`pack`** — implements the `.gsres` resource pack. Layout (little-endian):
 
   ```
@@ -417,6 +423,48 @@ tags: it checks formatting, vets and tests the pure packages (including
 `--name` defaults to `config.json`'s `title` lowercased, spaces replaced with
 `-` and unsafe characters with `_`. Built launchers accept `--debug` to open
 webview developer tools; `gossamer --help` prints full usage.
+
+### Ignoring files with `.gossamerignore`
+
+Place a `.gossamerignore` file in the project root (the `--dir` directory) to
+exclude files and directories from both `gossamer serve` and `gossamer build`.
+Its syntax follows `.gitignore` conventions:
+
+```gitignore
+# comments and blank lines are ignored
+*.log
+node_modules/
+/dist/
+assets/**/*.map
+!assets/keep.map
+```
+
+Supported syntax:
+
+- patterns without `/` match a single path component at any depth
+  (`*.log` also matches `sub/app.log`);
+- a leading or embedded `/` anchors the pattern to the project root
+  (`/dist/` matches only the root `dist` directory);
+- a trailing `/` matches directories only (`node_modules/`);
+- `*`, `?` and `[...]` match within one path component, `**` crosses
+  directories;
+- `!pattern` re-includes a path when a later rule matches (last matching rule
+  wins), and `\` escapes the next character;
+- CRLF line endings and escaped trailing spaces are handled.
+
+Behaviour and limits:
+
+- only the `.gossamerignore` in the project root is read; nested ignore files
+  are not supported;
+- `.gossamerignore` itself is always excluded from serving, copying and
+  packing;
+- if a directory is excluded, everything beneath it is excluded too; child
+  `!` patterns cannot re-include files inside an excluded directory;
+- with `gossamer serve`, excluded paths return `404`; the live-reload watcher
+  is unchanged, so changes to excluded files may still trigger a reload;
+- with `gossamer build`, excluded paths are omitted from `build.Web` copies
+  and from desktop resource packs (both sidecar and onefile); the output
+  directory exclusion still applies.
 
 ## Using Gossamer as a Go library
 

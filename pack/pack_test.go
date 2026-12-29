@@ -464,6 +464,61 @@ func TestWriteWithOptionsExcludes(t *testing.T) {
 	}
 }
 
+func TestWriteWithOptionsExcludeFunc(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"index.html":      "home",
+		"a.tmp":           "tmp",
+		"sub/b.tmp":       "tmp",
+		"skip/inside.txt": "skip",
+		"keep/ok.txt":     "ok",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	seen := map[string]bool{}
+	var buf bytes.Buffer
+	err := WriteWithOptions(dir, &buf, WriteOptions{
+		ExcludeFunc: func(rel string, isDir bool) bool {
+			seen[rel] = isDir
+			return rel == "skip" || strings.HasSuffix(rel, ".tmp")
+		},
+	})
+	if err != nil {
+		t.Fatalf("WriteWithOptions: %v", err)
+	}
+	if isDir, ok := seen["skip"]; !ok || !isDir {
+		t.Errorf("ExcludeFunc skip = (isDir=%v, seen=%v), want directory", isDir, ok)
+	}
+	if seen["skip/inside.txt"] {
+		t.Error("ExcludeFunc visited an excluded directory")
+	}
+
+	p, err := OpenPack(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("OpenPack: %v", err)
+	}
+	if got, want := len(p.Entries), 2; got != want {
+		t.Fatalf("entries = %d, want %d", got, want)
+	}
+	for _, name := range []string{"index.html", "keep/ok.txt"} {
+		if _, err := p.GetAsset(name); err != nil {
+			t.Errorf("GetAsset(%q): %v", name, err)
+		}
+	}
+	for _, name := range []string{"a.tmp", "sub/b.tmp", "skip/inside.txt"} {
+		if _, err := p.GetAsset(name); err == nil {
+			t.Errorf("GetAsset(%q) succeeded, want excluded", name)
+		}
+	}
+}
+
 func TestWriteRejectsSymlinks(t *testing.T) {
 	t.Run("file symlink", func(t *testing.T) {
 		dir := t.TempDir()

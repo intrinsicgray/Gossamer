@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -11,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/intrinsicgray/gossamer/httpassets"
+	"github.com/intrinsicgray/gossamer/ignore"
 	"github.com/intrinsicgray/gossamer/serve"
 )
 
@@ -55,7 +57,10 @@ func newServeCmd() *cobra.Command {
 				}
 			}
 
-			handler := httpassets.Dir(dir, httpassets.Options{NoCache: true})
+			handler, err := newServeHandler(dir)
+			if err != nil {
+				return err
+			}
 			srv := serve.New(handler, opts)
 			if err := srv.Start(); err != nil {
 				return fmt.Errorf("serve: %w", err)
@@ -91,4 +96,14 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&noReload, "no-reload", false, "disable live reload")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "enable watcher logging")
 	return cmd
+}
+
+// newServeHandler builds the asset handler for dir, hiding paths excluded by
+// .gossamerignore.
+func newServeHandler(dir string) (http.Handler, error) {
+	matcher, err := ignore.Load(dir)
+	if err != nil {
+		return nil, fmt.Errorf("serve: %w", err)
+	}
+	return httpassets.New(ignore.FilterFS(os.DirFS(dir), matcher), httpassets.Options{NoCache: true}), nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/intrinsicgray/gossamer/config"
+	"github.com/intrinsicgray/gossamer/ignore"
 	"github.com/intrinsicgray/gossamer/pack"
 	"github.com/intrinsicgray/gossamer/runtime"
 )
@@ -28,12 +29,16 @@ func Web(srcDir, outDir string) error {
 		return fmt.Errorf("build: source %q is not a directory", srcDir)
 	}
 
-	return copyTree(srcDir, outDir)
+	matcher, err := ignore.Load(srcDir)
+	if err != nil {
+		return fmt.Errorf("build: %w", err)
+	}
+	return copyTree(srcDir, outDir, matcher)
 }
 
 // copyTree recursively copies srcDir into destDir, recreating the directory
-// tree and preserving file modes.
-func copyTree(srcDir, destDir string) error {
+// tree and preserving file modes. Paths excluded by matcher are skipped.
+func copyTree(srcDir, destDir string, matcher *ignore.Matcher) error {
 	return filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -41,6 +46,12 @@ func copyTree(srcDir, destDir string) error {
 		rel, err := filepath.Rel(srcDir, path)
 		if err != nil {
 			return fmt.Errorf("build: relative path of %q: %w", path, err)
+		}
+		if rel != "." && matcher.Excluded(filepath.ToSlash(rel), d.IsDir()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		dest := filepath.Join(destDir, rel)
 		if d.IsDir() {
@@ -119,13 +130,17 @@ func desktopFrom(fsys fs.FS, opts DesktopOptions) error {
 	if err != nil {
 		return err
 	}
+	matcher, err := ignore.Load(opts.SrcDir)
+	if err != nil {
+		return fmt.Errorf("build: %w", err)
+	}
 	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
 		return fmt.Errorf("build: create %s: %w", opts.OutDir, err)
 	}
 
 	exePath := filepath.Join(opts.OutDir, opts.Name+target.OutputSuffix)
 	if opts.OneFile {
-		return writeOneFile(fsys, opts, exePath, exclude)
+		return writeOneFile(fsys, opts, exePath, exclude, matcher)
 	}
 
 	if err := writeRuntimeAtomic(fsys, opts.Target, exePath); err != nil {
@@ -135,7 +150,7 @@ func desktopFrom(fsys fs.FS, opts DesktopOptions) error {
 	if packName == "" {
 		packName = opts.Name + pack.Extension
 	}
-	return writePack(opts.SrcDir, filepath.Join(opts.OutDir, packName), exclude)
+	return writePack(opts.SrcDir, filepath.Join(opts.OutDir, packName), exclude, matcher)
 }
 
 // outputExclude returns the source-relative path of outDir when it is inside
@@ -219,16 +234,19 @@ func writeRuntimeAtomic(fsys fs.FS, target, dest string) error {
 	})
 }
 
-func writePack(srcDir, dest string, exclude []string) error {
+func writePack(srcDir, dest string, exclude []string, matcher *ignore.Matcher) error {
 	return writeFileAtomic(dest, 0o644, func(f *os.File) error {
-		if err := pack.WriteWithOptions(srcDir, f, pack.WriteOptions{Exclude: exclude}); err != nil {
+		if err := pack.WriteWithOptions(srcDir, f, pack.WriteOptions{
+			Exclude:     exclude,
+			ExcludeFunc: matcher.Excluded,
+		}); err != nil {
 			return fmt.Errorf("build: write %s: %w", dest, err)
 		}
 		return nil
 	})
 }
 
-func writeOneFile(fsys fs.FS, opts DesktopOptions, exePath string, exclude []string) error {
+func writeOneFile(fsys fs.FS, opts DesktopOptions, exePath string, exclude []string, matcher *ignore.Matcher) error {
 	return writeFileAtomic(exePath, 0o755, func(f *os.File) error {
 		data, err := runtime.ReadFrom(fsys, opts.Target)
 		if err != nil {
@@ -237,7 +255,10 @@ func writeOneFile(fsys fs.FS, opts DesktopOptions, exePath string, exclude []str
 		if _, err := f.Write(data); err != nil {
 			return fmt.Errorf("build: write %s: %w", exePath, err)
 		}
-		if err := pack.WriteWithOptions(opts.SrcDir, f, pack.WriteOptions{Exclude: exclude}); err != nil {
+		if err := pack.WriteWithOptions(opts.SrcDir, f, pack.WriteOptions{
+			Exclude:     exclude,
+			ExcludeFunc: matcher.Excluded,
+		}); err != nil {
 			return fmt.Errorf("build: append pack to %s: %w", exePath, err)
 		}
 		return nil
